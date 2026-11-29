@@ -39,7 +39,7 @@ const upstream = []; const json = (o, status = 200, h = {}) => ({ ok: status < 4
 let dbRows = null;
 globalThis.fetch = async (url, opts = {}) => { const u = String(url);
   if (u.includes('/rest/v1/ceo_auth_config')) { if ((opts.method || 'GET') === 'GET') { const m = /key=in\.\(([^)]*)\)/.exec(u), e = /key=eq\.([^&]+)/.exec(u); const ks = m ? m[1].split(',') : e ? [decodeURIComponent(e[1])] : []; return json(ks.filter((k) => cfg.has(k)).map((k) => ({ key: k, value: cfg.get(k) }))); } return json([]); }
-  upstream.push({ url: u.replace('https://supabase.test', ''), method: opts.method || 'GET', body: opts.body }); let rows = dbRows || [{ ok: 1 }]; if (/[?&]select=value(&|$)/.test(u)) rows = rows.map((x) => ({ value: x.value }));   /* PostgREST honours select=: the production page asks for the value column ONLY, so rows carry NO key */ return json(rows, 200, { 'content-range': '0-0/1' }); };
+  upstream.push({ url: u.replace('https://supabase.test', ''), method: opts.method || 'GET', body: opts.body, accept: (opts.headers || {}).Accept }); let rows = dbRows || [{ ok: 1 }]; if (/[?&]select=value(&|$)/.test(u)) rows = rows.map((x) => ({ value: x.value }));   /* PostgREST honours select=: the production page asks for the value column ONLY, so rows carry NO key */ return json(rows, 200, { 'content-range': '0-0/1' }); };
 process.env.SUPABASE_URL = 'https://supabase.test'; process.env.SUPABASE_SERVICE_KEY = 'svc-test-key';
 const mod = await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Math.random());
 const mkRes = () => ({ code: 200, body: null, text: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, removeHeader() {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; }, send(t) { this.text = t; return this; }, end(t) { this.text = t; return this; } });
@@ -60,7 +60,8 @@ check('VA save is replayed with the hidden keys STRIPPED from both p_base and p_
 r = await proxy({ operator_session_token: opTok }, { method: 'POST', path: 'app_settings', body: JSON.stringify({ key: STATE_KEY, value: '{}' }) });
 check('VA whole-row state write -> 403 and NOTHING reaches the database', r.code === 403 && upstream.length === 0);
 r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'packages?select=package_id,engine&limit=10' });
-check('VA package reads carry the engine filter (other businesses excluded); CEO reads do not', upstream[0].url.includes(OPERATOR_PACKAGES_FILTER) && (await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'packages?select=package_id' }), !upstream[0].url.includes('or=(engine')));
+const pkgUrl = () => (upstream.find((x) => x.url.includes('/rest/v1/packages')) || {}).url || '';
+check('VA package reads carry the engine filter (other businesses excluded); CEO reads do not', pkgUrl().includes('or=(engine.in.') && (await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'packages?select=package_id' }), !pkgUrl().includes('or=(engine')));
 r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'plaid_items?select=*' }); check('VA direct read of Plaid items -> 403, nothing upstream', r.code === 403 && upstream.length === 0);
 r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.plaid_items&select=value' }); check('VA read of an unlisted settings key -> 403', r.code === 403 && upstream.length === 0);
 r = await proxy({}, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' }); check('anonymous state read through the proxy -> 401', r.code === 401 && upstream.length === 0);
@@ -101,5 +102,53 @@ check('REGRESSION a non-state row (small settings value) is returned unchanged t
 r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' }); dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
 r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' });
 check('REGRESSION CEO read with select=value still returns the FULL state', r.code === 200 && JSON.parse(JSON.parse(r.text)[0].value).plaidCash === 66666);
+
+/* ---------- 5. scope hardening: response shapes, selects, untagged drafts, other tables, RPC response ---------- */
+const lastUp = () => upstream[upstream.length - 1] || {};
+dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=v:value' });
+check('SCOPE alias select (select=v:value) for the VA -> 403, nothing upstream', r.code === 403 && upstream.length === 0);
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value->tasks' });
+check('SCOPE JSON-path select for the VA -> 403', r.code === 403 && upstream.length === 0);
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value&select=key' });
+check('SCOPE repeated select for the VA -> 403', r.code === 403 && upstream.length === 0);
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=key,value' });
+check('SCOPE plain select=key,value still works for the VA', r.code === 200);
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value', headers: { Accept: 'application/vnd.pgrst.object+json' } });
+check('SCOPE client Accept (single-object form) is NOT forwarded for the VA (always the JSON array)', r.code === 200 && !/vnd.pgrst/.test(JSON.stringify(upstream.map((x) => x.accept || ''))) );
+r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value', headers: { Accept: 'application/vnd.pgrst.object+json' } });
+check('SCOPE CEO keeps the client Accept (unchanged behaviour)', r.code === 200 && upstream.some((x) => /vnd.pgrst/.test(x.accept || '')));
+// single-object response shape is projected anyway (defence in depth, pure)
+const single = filterSettingsRows('operator', { value: JSON.stringify(STATE) }, { stateKey: STATE_KEY, packagesBackupKey: 'mmm_packages_backup' });
+check('SCOPE a single-OBJECT response (not an array) is projected too', !/111111|66666|plaid-item|NW4|AI3/.test(JSON.stringify(single)));
+// untagged drafts: only when linked to an SRV task
+dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'packages?select=package_id&limit=10' });
+const pu = decodeURIComponent(pkgUrl());
+const srvIds = STATE.tasks.filter((t) => ['SRV Farsi', 'SRV English'].includes(t.engine)).map((t) => String(t.id));
+check('SCOPE VA packages: untagged drafts only when tied to an SRV task (task id list, not "all untagged")', /and\(engine\.is\.null,task_id\.in\.\(/.test(pu) && srvIds.every((id) => pu.includes(id)) && STATE.tasks.filter((t) => !['SRV Farsi', 'SRV English'].includes(t.engine)).every((t) => !new RegExp('task_id\\.in\\.\\([^)]*\\b' + String(t.id) + '\\b').test(pu)));
+dbRows = [{ ok: 1 }];   // the state lookup fails to yield tasks -> fail closed: tagged SRV packages only
+const realNow = Date.now; Date.now = () => realNow() + 60000;   // let the 20 s task-list cache expire so the failed lookup is actually exercised
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'packages?select=package_id&limit=10' });
+check('SCOPE VA packages fail closed (no task list): tagged SRV packages only, no untagged', /or=\(engine\.in\.\("SRV Farsi","SRV English"\)\)/.test(decodeURIComponent(pkgUrl())) && !/is\.null/.test(decodeURIComponent(pkgUrl())));
+Date.now = realNow;
+dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
+for (const [tbl, needle] of [['youtube_channels', 'mmm_engine=in.'], ['youtube_videos', 'channel_id=in.(UC0nzWQX6AaUqlF5FozNpWPg,UCCUa5BLzGh2eRBoqqWBCK_g)'], ['youtube_videos_analytics', 'channel_id=in.(UC0nzWQX6AaUqlF5FozNpWPg,UCCUa5BLzGh2eRBoqqWBCK_g)'], ['channel_strategy', 'engine=in.'], ['optimization_rules', 'engine=in.']]) {
+  r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: tbl + '?select=*&limit=5' });
+  check('SCOPE VA read of ' + tbl + ' carries the SRV business filter', r.code === 200 && decodeURIComponent(lastUp().url).includes(needle));
+  r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: tbl + '?select=*&limit=5' });
+  check('SCOPE CEO read of ' + tbl + ' is unfiltered', r.code === 200 && !/in\.\(/.test(decodeURIComponent(lastUp().url)));
+}
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.mmm_cdp_overrides&select=value' });
+check('SCOPE VA can no longer read the CEO decision overrides key -> 403', r.code === 403 && upstream.length === 0);
+r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.mmm_cdp_overrides&select=value' });
+check('SCOPE CEO still can', r.code === 200);
+// the save RPC returns the merged state: the VA must get the projection of it
+dbRows = STATE;   // upstream replies with the FULL merged state object
+r = await proxy({ operator_session_token: opTok }, { method: 'POST', path: 'rpc/mmm_state_save', body: JSON.stringify({ p_key: STATE_KEY, p_base: STATE, p_new: STATE }) });
+check('SCOPE VA save: the RPC RESPONSE (the merged state) is projected - no Finance / Plaid / other-business data comes back', r.code === 200 && !/111111|66666|plaid-item|NW4|AI3|ceo-secret|future-secret/.test(r.text || JSON.stringify(r.body)) && JSON.parse(r.text).tasks.every((t) => ['SRV Farsi', 'SRV English'].includes(t.engine)));
+r = await proxy({ ceo_session_token: ceoTok }, { method: 'POST', path: 'rpc/mmm_state_save', body: JSON.stringify({ p_key: STATE_KEY, p_base: STATE, p_new: STATE }) });
+check('SCOPE CEO save response is the full merged state (unchanged)', r.code === 200 && JSON.parse(r.text).plaidCash === 66666);
+dbRows = null;
 
 const bad = R.filter((x) => !x).length; console.log(`\n${R.length} checks, ${bad} failed`); process.exit(bad ? 1 : 0);
