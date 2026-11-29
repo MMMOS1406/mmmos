@@ -39,7 +39,7 @@ const upstream = []; const json = (o, status = 200, h = {}) => ({ ok: status < 4
 let dbRows = null;
 globalThis.fetch = async (url, opts = {}) => { const u = String(url);
   if (u.includes('/rest/v1/ceo_auth_config')) { if ((opts.method || 'GET') === 'GET') { const m = /key=in\.\(([^)]*)\)/.exec(u), e = /key=eq\.([^&]+)/.exec(u); const ks = m ? m[1].split(',') : e ? [decodeURIComponent(e[1])] : []; return json(ks.filter((k) => cfg.has(k)).map((k) => ({ key: k, value: cfg.get(k) }))); } return json([]); }
-  upstream.push({ url: u.replace('https://supabase.test', ''), method: opts.method || 'GET', body: opts.body }); return json(dbRows || [{ ok: 1 }], 200, { 'content-range': '0-0/1' }); };
+  upstream.push({ url: u.replace('https://supabase.test', ''), method: opts.method || 'GET', body: opts.body }); let rows = dbRows || [{ ok: 1 }]; if (/[?&]select=value(&|$)/.test(u)) rows = rows.map((x) => ({ value: x.value }));   /* PostgREST honours select=: the production page asks for the value column ONLY, so rows carry NO key */ return json(rows, 200, { 'content-range': '0-0/1' }); };
 process.env.SUPABASE_URL = 'https://supabase.test'; process.env.SUPABASE_SERVICE_KEY = 'svc-test-key';
 const mod = await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Math.random());
 const mkRes = () => ({ code: 200, body: null, text: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, removeHeader() {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; }, send(t) { this.text = t; return this; }, end(t) { this.text = t; return this; } });
@@ -85,4 +85,21 @@ if (pg) {
   check('REAL merge: a crafted VA request to wipe debts/portfolio/Plaid/Investment changes nothing', flat(after2.debts) === flat(SENSITIVE.debts) && flat(after2.portfolio) === flat(SENSITIVE.portfolio) && flat(after2.plaidItems) === flat(SENSITIVE.plaidItems) && flat(after2.investmentEngine) === flat(SENSITIVE.investmentEngine));
   check('CONTROL (why the sanitiser matters): the same crafted request WITHOUT it would have wiped them', await (async () => { const d2 = new pg.PGlite(); await d2.exec(`create role anon; create role authenticated; create table public.app_settings (key text primary key, value text, updated_at timestamptz default now());`); await d2.exec(readFileSync(path.join(repo, 'migrations/p0_shared_state_write_guard.sql'), 'utf8')); await d2.exec(readFileSync(path.join(repo, 'migrations/platform_business_state_isolation.sql'), 'utf8')); await d2.query(`insert into app_settings(key,value) values ($1,$2)`, [STATE_KEY, JSON.stringify(STATE)]); try { await d2.query(`select public.mmm_state_save($1, $2::jsonb, $3::jsonb)`, [STATE_KEY, JSON.stringify(base), JSON.stringify({ ...base, debts: [], portfolio: [] })]); } catch (e) { return /MMM_STATE/.test(String(e.message)); } const a = JSON.parse((await d2.query(`select value from app_settings where key=$1`, [STATE_KEY])).rows[0].value); return flat(a.debts) !== flat(SENSITIVE.debts) || flat(a.portfolio) !== flat(SENSITIVE.portfolio); })());
 } else console.log('SKIP  real-merge section (PGlite not installed)');
+/* ---------- 4. regression: rows WITHOUT a key column (what the production page really requests: select=value) ---------- */
+dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' });
+check('REGRESSION select=value (no key column in the rows): the VA response is still projected', r.code === 200 && !/111111|222222|333333|66666|77777|88888|99999|plaid-item|ceo-secret|future-secret|NW4|AI3/.test(r.text) && JSON.parse(JSON.parse(r.text)[0].value).tasks.every((t) => ['SRV Farsi', 'SRV English'].includes(t.engine)));
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?select=value&key=in.(' + STATE_KEY + ',other_key)' });
+check('REGRESSION key=in.(...)&select=value for the VA: refused by policy, nothing returned', r.code === 403 && !/111111|66666|plaid-item|NW4|AI3/.test(r.text || JSON.stringify(r.body)));
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?select=value' });
+check('REGRESSION select=value with no key filter for the VA: refused by policy, nothing returned', r.code === 403 && !/111111|66666|plaid-item|NW4|AI3/.test(r.text || JSON.stringify(r.body)));
+const unl = filterSettingsRows('operator', [{ value: JSON.stringify(STATE) }], { stateKey: STATE_KEY, packagesBackupKey: 'mmm_packages_backup' });
+check('UNIT defence in depth: an UNLABELED row with the shape of the shared state is projected even with no requested key', !/111111|66666|plaid-item|NW4|AI3/.test(JSON.stringify(unl)) && JSON.parse(unl[0].value).tasks.every((t) => ['SRV Farsi', 'SRV English'].includes(t.engine)));
+dbRows = [{ value: JSON.stringify({ srv_farsi_flag: 'on' }), key: 'srv_farsi_creative_v2' }];
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.srv_farsi_creative_v2&select=value' });
+check('REGRESSION a non-state row (small settings value) is returned unchanged to the VA', r.code === 200 && JSON.parse(JSON.parse(r.text)[0].value).srv_farsi_flag === 'on');
+r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' }); dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
+r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' });
+check('REGRESSION CEO read with select=value still returns the FULL state', r.code === 200 && JSON.parse(JSON.parse(r.text)[0].value).plaidCash === 66666);
+
 const bad = R.filter((x) => !x).length; console.log(`\n${R.length} checks, ${bad} failed`); process.exit(bad ? 1 : 0);
