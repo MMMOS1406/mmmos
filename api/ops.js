@@ -20,7 +20,9 @@ import * as _finSnap from '../lib/finSnapshot.mjs'; // Finance V2 3C: CEO-attest
 import * as _finImp from '../lib/finImport.mjs'; // Finance V2 3A: read-only financial-app CSV import (household only; summary document; original file never stored; Rocket Money adapter UNMAPPED until a verified header is supplied)
 import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect as _planDisconnect, safeDbError as _safeDbError } from '../lib/finCrypto.mjs'; // Finance V2 2A: AES-256-GCM credential vault (keys from environment only; DEFAULT OFF — with no keys configured behaviour is unchanged)
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
-import { decide as dataProxyDecide } from '../lib/dataProxy.mjs'; // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
+import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
+import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
+import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, OPERATOR_PACKAGES_FILTER as SP_PKG_FILTER } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
 import { buildDashboard as _gdBuild } from '../lib/growthDecisions.mjs'; // Growth Decision Center model + recommendations (pure)
@@ -39,7 +41,7 @@ import { nextwaveV2BindEvidenceDeterministically, nextwaveV2RecoverComparisonSec
 import { nextwaveV2BuildStoryboard } from '../lib/nextwaveV2StoryboardBrain.mjs'; // Autonomous Storyboard Brain — deterministic semantic grouping / role binding / evidence provenance; reuses this file's segmenter, number regex, words-to-number parser and treatment classifier via injected deps
 import { srvStudioV2FlagEnabled, SRV_STUDIO_V2_SYSTEM, buildSrvStudioV2UserPrompt, finalizeSrvStudioV2Package } from '../lib/srvStudioV2Music.mjs'; // SRV Studio V2 (Checkpoint B) — used only when the srv_studio_v2_enabled flag is on
 import { stripLearningInputs as _stripLearningInputs } from '../lib/generationInputs.mjs'; // G0/C4 — legacy learning inputs (directives, auto rules, stale strategy, retention-ranked winners) never reach SRV music generation
-import { verifyCronSignature as _verifyCronSignature } from '../lib/cronAuth.mjs'; // G1/S-A — the cron entry point's derived signature for the internal analytics hop
+import { verifyCronSignature as _verifyCronSignature, cronSignature as _cronSignature } from '../lib/cronAuth.mjs'; // G1/S-A — the cron entry point's derived signature for the internal analytics hop
 import { acquire as _cronLockAcquire, release as _cronLockRelease, captureOutcome as _captureOutcome, runSucceeded as _runSucceeded } from '../lib/cronLock.mjs'; // G1/S-B — database-backed single-flight + short cooldown (no schema change)
 import { srv2RunPilotUpload, srv2RunVaUpload, srv2RunRetitleJob, srv2RunProductionUpload } from '../lib/srvStudioV2Pilot.mjs'; // SRV Studio V2 (E3 pilot; 023 VA allowance + one-time retitle), server-enforced
 import { srv2EnsurePlaylist, srv2RunPlaylistSync, srv2YouTubeAdapter } from '../lib/srvStudioV2Playlists.mjs'; // SRV-STUDIO-V2-030 SRV Studio playlists (verified IDs only)
@@ -409,8 +411,9 @@ async function _sessionRole(req) {
   if (await requireCeoSession(req)) return 'ceo';
   try {
     const [cfg, pub, fam] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(), _familyLoad()]);
-    if (src.operator_session_token && pub.pinHash && _operatorVerifySession(src.operator_session_token, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return 'operator';
-    if (src.family_session_token && fam.pinHash && _familyVerifySession(src.family_session_token, _familySecret(cfg.sessionSecret), pinFingerprint(fam.pinHash))) return 'family';
+    const opTok = src.operator_session_token || (req.headers && req.headers['x-mmm-operator-session']), famTok = src.family_session_token || (req.headers && req.headers['x-mmm-family-session']);   // STAGE 4: header form so tokens stay out of URLs
+    if (opTok && pub.pinHash && _operatorVerifySession(opTok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return 'operator';
+    if (famTok && fam.pinHash && _familyVerifySession(famTok, _familySecret(cfg.sessionSecret), pinFingerprint(fam.pinHash))) return 'family';
   } catch (e) { console.error('[db-proxy] session check failed:', e.message); }
   return null;
 }
@@ -422,12 +425,21 @@ async function dbProxy(req, res) {
   const role = await _sessionRole(req);
   const d = dataProxyDecide({ role, method, path: b.path, body: bodyStr, bodyBytes: Buffer.byteLength(bodyStr), prefer });
   if (!d.allow) { console.warn('[db-proxy] denied ' + (role || 'anonymous') + ' ' + method + ' ' + String(b.path).split('?')[0] + ' · ' + d.reason); return res.status(d.status).json({ ok: false, error: d.reason }); }
+  // STAGE 4 — VA role hardening (server-side): the operator never receives, and can never write, the parts of the shared state that are not SRV production.
+  let upPath = String(b.path), upBody = bodyStr;
+  if (role === 'operator') {
+    if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) { try { upBody = JSON.stringify(spSanitizeSave(role, JSON.parse(bodyStr || '{}'))); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); } }
+    if ((method === 'GET' || method === 'HEAD') && /^packages(\?|$)/.test(upPath)) upPath += (upPath.includes('?') ? '&' : '?') + SP_PKG_FILTER;   // other businesses' packages are not returned to the VA
+  }
   const headers = { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
   if (prefer) headers.Prefer = prefer; if (b.headers && typeof b.headers.Range === 'string') headers.Range = b.headers.Range; if (b.headers && b.headers.Accept) headers.Accept = String(b.headers.Accept);
   let up;
-  try { up = await fetch(`${SUPABASE_URL}/rest/v1/${b.path}`, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : bodyStr }); }
+  try { up = await fetch(`${SUPABASE_URL}/rest/v1/${upPath}`, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : upBody }); }
   catch (e) { return res.status(502).json({ ok: false, error: 'upstream_unreachable' }); }
-  const text = await up.text();
+  let text = await up.text();
+  if (role === 'operator' && method === 'GET' && up.ok && /^app_settings(\?|$)/.test(upPath)) {   // shared state / packages backup rows are projected before they leave the server
+    try { text = JSON.stringify(spFilterRows(role, JSON.parse(text), { stateKey: DP_STATE_KEY, packagesBackupKey: 'mmm_packages_backup' })); } catch (_) { return res.status(502).json({ ok: false, error: 'projection_failed' }); }
+  }
   // The hosting platform refuses function responses above ~4.5 MB. Say so cleanly (the page then asks for smaller pages) instead of failing with a platform error.
   if (Buffer.byteLength(text) > 4000000) return res.status(413).json({ ok: false, error: 'response_too_large', bytes: Buffer.byteLength(text) });
   const ct = up.headers.get('content-type'); if (ct) res.setHeader('Content-Type', ct); const cr = up.headers.get('content-range'); if (cr) res.setHeader('Content-Range', cr);
@@ -9492,10 +9504,11 @@ async function strategyRecompute(req, res) {
   try {
     const host = (req.headers && req.headers.host) ? 'https://' + req.headers.host : '';
     // Pull foundation + decision + revenue + analytics
+    const _ih = { headers: { 'x-mmm-cron': _cronSignature('internal_read', SUPABASE_SERVICE_KEY) } };   // STAGE 4: these three reads now require a session; the server's own hop proves itself with the derived internal signature (no new secret)
     const [foundationR, decisionR, revenueR] = await Promise.all([
-      fetch(host + '/api/ops?action=analytics_foundation&days=30').then(r=>r.json()),
-      fetch(host + '/api/ops?action=decision_engine&days=30').then(r=>r.json()),
-      fetch(host + '/api/ops?action=revenue_dashboard').then(r=>r.json()),
+      fetch(host + '/api/ops?action=analytics_foundation&days=30', _ih).then(r=>r.json()),
+      fetch(host + '/api/ops?action=decision_engine&days=30', _ih).then(r=>r.json()),
+      fetch(host + '/api/ops?action=revenue_dashboard', _ih).then(r=>r.json()),
     ]);
     if (!foundationR.ok || !decisionR.ok || !revenueR.ok) return res.status(500).json({ ok:false, error:'upstream_failed' });
     const out = { ok:true, perChannel: [] };
@@ -9632,7 +9645,7 @@ async function optimizationApplyRecommendations(req, res) {
   try {
     // Fetch decision engine output
     const decUrl = (req.headers && req.headers.host ? 'https://' + req.headers.host : 'http://localhost:3000') + '/api/ops?action=decision_engine&days=30';
-    const decRes = await fetch(decUrl);
+    const decRes = await fetch(decUrl, { headers: { 'x-mmm-cron': _cronSignature('internal_read', SUPABASE_SERVICE_KEY) } });   // STAGE 4: internal read hop (see strategyRecompute)
     const dec = await decRes.json();
     if (!dec.ok) return res.status(500).json({ ok:false, error:'decision_engine_failed' });
     // Per-engine settings
@@ -21649,6 +21662,11 @@ export default async function handler(req, res) {
     // G1/S-A — the daily job's internal analytics hop: the cron entry point's derived signature OR a CEO session (manual run). Nobody else.
     if (action === 'analytics_auto_run' && !(_verifyCronSignature(req.headers, 'analytics_auto_run', SUPABASE_SERVICE_KEY) || await _requireCeoSessionStrict(req))) {
       return res.status(401).json({ ok: false, error: 'cron_signature_required' });
+    }
+    // STAGE 4 — role gate for the read/utility actions that used to be open to anyone (see lib/actionPolicy.mjs)
+    if (action && Object.prototype.hasOwnProperty.call(ACTION_ROLE_POLICY, action)) {
+      const _role = _verifyCronSignature(req.headers, 'internal_read', SUPABASE_SERVICE_KEY) ? 'ceo' : await _sessionRole(req);   // 'internal_read' = the server calling itself (strategy recompute)
+      if (!_role || !ACTION_ROLE_POLICY[action].includes(_role)) return res.status(401).json({ ok: false, error: 'session_required', message: 'Sign in to MMMOS again, then retry.' });
     }
     if (CEO_ONLY_MUTATING_ACTIONS.has(action) && !(await _requireCeoSessionStrict(req))) {
       return res.status(401).json({ ok: false, error: 'ceo_authorization_required', message: 'Sign in as CEO to use this action.' });

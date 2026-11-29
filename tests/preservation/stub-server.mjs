@@ -9,6 +9,7 @@
 //
 // Used by run.mjs (automated checks) and preview.mjs (a human-navigable, write-safe preview).
 import http from 'node:http';
+import { projectState as _spProject, sanitizeStateSave as _spSanitize } from '../../lib/stateProjection.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeFixture } from './fixtures.mjs';
@@ -114,6 +115,15 @@ export function startStub({ publicDir, port = 0, fixture = makeFixture(), quiet 
       if (action === 'db_proxy') {   // CEO-017B — replay the proxied REST call against the same fixture store; remember it came through the proxy
         proxied.push({ method: json.method, path: String(json.path).split('?')[0], roles: ['ceo_session_token', 'operator_session_token', 'family_session_token'].filter((k) => json[k]) });
         if (fixture.lockdown) { const d = fixture.lockdown.proxy(json); if (d) return send(res, d.status, d.body); }   // CEO-017F: the real proxy policy decides
+        if (fixture.projection && json.operator_session_token && !json.ceo_session_token) {   // STAGE 4 (opt-in): the real server-side projection for the VA, applied to the fixture store
+          const SK = 'mmm_finance_v118'; const pth = String(json.path);
+          if ((json.method || 'GET') === 'GET' && /^app_settings\?/.test(pth) && pth.includes('key=eq.' + SK) && SK in store.settings) { record({ method: 'GET', url: '/rest/v1/app_settings' }, { kind: 'sb-read', table: 'app_settings' }); return send(res, 200, [{ key: SK, value: JSON.stringify(_spProject('operator', JSON.parse(store.settings[SK]))) }]); }
+          if ((json.method || 'GET') === 'POST' && /^rpc\/mmm_state_save/.test(pth)) {   // sanitise, then merge like the SQL does for the keys the VA may touch: hidden keys and other engines' tasks stay as stored
+            let b = {}; try { b = JSON.parse(json.body || '{}'); } catch { b = {}; } const san = _spSanitize('operator', b); const cur = JSON.parse(store.settings[SK] || '{}'); const OPE = ['SRV Farsi', 'SRV English'];
+            const merged = { ...cur, ...san.p_new, tasks: [...(Array.isArray(cur.tasks) ? cur.tasks : []).filter((t) => !OPE.includes(t && t.engine)), ...((san.p_new && san.p_new.tasks) || [])], engineState: { ...(cur.engineState || {}), ...((san.p_new && san.p_new.engineState) || {}) } };
+            store.settings[SK] = JSON.stringify(merged); record({ method: 'POST', url: '/rest/v1/rpc/mmm_state_save' }, { kind: 'sb-write', rpc: 'mmm_state_save', key: SK }); return send(res, 200, null);
+          }
+        }
         const u2 = new URL('/__sb/rest/v1/' + json.path, 'http://x');
         let pj = null; try { pj = json.body ? JSON.parse(json.body) : null; } catch { pj = null; }
         return await handleSupabase({ method: json.method || 'GET', headers: {}, url: u2.pathname + u2.search, __via: 'proxy' }, res, u2, { json: pj });

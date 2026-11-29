@@ -521,6 +521,13 @@ const MMM_DIRECT_FALLBACK=false;   // CEO-017F stage 3a: the page makes no direc
   }
   window.fetch=async function(input,init){
     const url=typeof input==='string'?input:(input&&input.url)||'';
+    if(typeof input==='string'&&input.indexOf('/api/ops')===0&&input.indexOf('action=db_proxy')<0){   // STAGE 4: same-origin API calls carry the signed-in role's session in HEADERS (never in the URL) so the server can refuse anonymous callers
+      const tk0=tokens(); const hd=Object.assign({},(init&&init.headers)||{});
+      if(tk0.ceo_session_token&&!hd['X-MMM-CEO-Session'])hd['X-MMM-CEO-Session']=tk0.ceo_session_token;
+      if(tk0.operator_session_token)hd['X-MMM-Operator-Session']=tk0.operator_session_token;
+      if(tk0.family_session_token)hd['X-MMM-Family-Session']=tk0.family_session_token;
+      return realFetch(input,Object.assign({},init||{},{headers:hd}));
+    }
     if(url.indexOf(REST)!==0)return realFetch(input,init);
     const tk=tokens(); const direct=function(){return realFetch(input,init);};
     // No session at all (someone on the transition sign-in, before their PIN exists on the server): keep the old direct path while the
@@ -9583,6 +9590,8 @@ async function updateInvestmentEngine(ym, field, val){
 }
 // v13.69.46 — Recurring monthly task auto-creator: "Update Investment Engine" on 1st of each month. Idempotent per-month.
 function ensureInvestmentEngineMonthlyTask(){
+  // STAGE 4 — Investment is CEO-only: the VA/Family page must not create (or show) this task; the server also strips it from any VA save.
+  if(typeof currentUser!=='undefined'&&currentUser&&currentUser.id!=='admin')return;
   if(!Array.isArray(D.tasks)) D.tasks = [];
   const ym=(typeof currentYM==='function')?currentYM():new Date().toISOString().slice(0,7);
   const exists = D.tasks.some(t => t && t._taskKind === 'investment_engine_monthly' && t._taskYM === ym);

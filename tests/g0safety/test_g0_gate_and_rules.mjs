@@ -35,9 +35,9 @@ try {
   }
   { resetWorld(); const r = await C({ action: 'optimization_toggle_auto', method: 'GET', query: { engine: 'SRV Farsi', enabled: 'true' }, ceo: true, ceoHeader: true });
     check('toggle with a valid CEO session (header) is allowed and writes only the settings row + audit row', r.code === 200 && world.settings.find((s) => s.engine === 'SRV Farsi').auto_apply === true && world.writes.every((w) => w.table === 'optimization_settings' || w.table === 'optimization_audit_log'));
-    resetWorld(); const r2 = await C({ action: 'optimization_toggle_auto', method: 'POST', body: { engine: 'SRV English', enabled: 'false' }, ceo: true });
+    resetWorld(); const r2 = await C({ action: 'optimization_toggle_auto', method: 'POST', body: { engine: 'SRV English', enabled: 'false' }, ceo: true, ceoHeader: true });
     check('toggle with a valid CEO session (body token) is allowed', r2.code === 200); }
-  { resetWorld(); const r = await C({ action: 'optimization_state', method: 'GET' }); const d = await C({ action: 'decision_engine', method: 'GET' });
+  { resetWorld(); const r = await C({ action: 'optimization_state', method: 'GET', ceo: true, ceoHeader: true }); const d = await C({ action: 'decision_engine', method: 'GET', ceo: true, ceoHeader: true });
     check('optimization_state (read) remains reachable and unchanged in kind (status 200)', r.code === 200 && r.body && r.body.ok === true); }
 
   /* ── the daily job path (analytics_auto_run → in-process optimizationApplyRecommendations) is NOT behind the new gate ── */
@@ -67,7 +67,7 @@ try {
   /* ── C2: expiry is visible in the state read ── */
   { resetWorld(); const past = new Date(Date.now() - 86400e3).toISOString(), future = new Date(Date.now() + 86400e3 * 5).toISOString();
     world.rules = [{ id: 1, engine: 'SRV Farsi', rule_type: 'cadence_target', rule_data: {}, active: true, expires_at: past }, { id: 2, engine: 'SRV Farsi', rule_type: 'topic_weight', rule_data: {}, active: true, expires_at: future }, { id: 3, engine: 'SRV English', rule_type: 'cta_template', rule_data: {}, active: true, expires_at: null }];
-    const r = await C({ action: 'optimization_state', method: 'GET' }); const by = Object.fromEntries((r.body.activeRules || []).map((x) => [x.id, x.expired]));
+    const r = await C({ action: 'optimization_state', method: 'GET', ceo: true, ceoHeader: true }); const by = Object.fromEntries((r.body.activeRules || []).map((x) => [x.id, x.expired]));
     check('C2: optimization_state marks an expired rule expired=true, a future rule false, a rule without expiry false; all rows still listed', by[1] === true && by[2] === false && by[3] === false && (r.body.activeRules || []).length === 3, JSON.stringify(by)); }
 } finally { cleanup(); }
 process.exit(done() ? 1 : 0);
