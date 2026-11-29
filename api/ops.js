@@ -438,7 +438,7 @@ async function dbProxy(req, res) {
   catch (e) { return res.status(502).json({ ok: false, error: 'upstream_unreachable' }); }
   let text = await up.text();
   if (role === 'operator' && method === 'GET' && up.ok && /^app_settings(\?|$)/.test(upPath)) {   // shared state / packages backup rows are projected before they leave the server
-    try { text = JSON.stringify(spFilterRows(role, JSON.parse(text), { stateKey: DP_STATE_KEY, packagesBackupKey: 'mmm_packages_backup' })); } catch (_) { return res.status(502).json({ ok: false, error: 'projection_failed' }); }
+    try { text = JSON.stringify(spFilterRows(role, JSON.parse(text), { stateKey: DP_STATE_KEY, packagesBackupKey: 'mmm_packages_backup', requestedKey: ((/[?&]key=eq\.([^&]+)/.exec(upPath) || [])[1] && decodeURIComponent(/[?&]key=eq\.([^&]+)/.exec(upPath)[1])) || undefined })); } catch (_) { return res.status(502).json({ ok: false, error: 'projection_failed' }); }
   }
   // The hosting platform refuses function responses above ~4.5 MB. Say so cleanly (the page then asks for smaller pages) instead of failing with a platform error.
   if (Buffer.byteLength(text) > 4000000) return res.status(413).json({ ok: false, error: 'response_too_large', bytes: Buffer.byteLength(text) });
