@@ -22,7 +22,7 @@ import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
-import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, OPERATOR_PACKAGES_FILTER as SP_PKG_FILTER } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
+import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
 import { buildDashboard as _gdBuild } from '../lib/growthDecisions.mjs'; // Growth Decision Center model + recommendations (pure)
@@ -417,6 +417,14 @@ async function _sessionRole(req) {
   } catch (e) { console.error('[db-proxy] session check failed:', e.message); }
   return null;
 }
+let _opTaskCache = { at: 0, ids: null };
+async function _operatorTaskIds() {   // ids of the SRV tasks (from the shared state, server side, ~20 s cache); null = unavailable → packages fall back to tagged-only (fail closed)
+  if (_opTaskCache.ids && Date.now() - _opTaskCache.at < 20000) return _opTaskCache.ids;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?key=eq.${DP_STATE_KEY}&select=value`, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, Accept: 'application/json' } });
+    const rows = await r.json(); const ids = spTaskIds(JSON.parse(rows[0].value)); _opTaskCache = { at: Date.now(), ids }; return ids;
+  } catch (_) { return null; }
+}
 async function dbProxy(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   const b = req.body || {}; const method = String(b.method || 'GET').toUpperCase();
@@ -429,14 +437,20 @@ async function dbProxy(req, res) {
   let upPath = String(b.path), upBody = bodyStr;
   if (role === 'operator') {
     if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) { try { upBody = JSON.stringify(spSanitizeSave(role, JSON.parse(bodyStr || '{}'))); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); } }
-    if ((method === 'GET' || method === 'HEAD') && /^packages(\?|$)/.test(upPath)) upPath += (upPath.includes('?') ? '&' : '?') + SP_PKG_FILTER;   // other businesses' packages are not returned to the VA
+    if (method === 'GET' || method === 'HEAD') {   // other businesses' rows are never returned to the VA: a business filter is ANDed onto every read of a business table
+      const tm = /^([a-z_]+)(\?|$)/.exec(upPath);
+      if (tm) { const f = spReadFilter(tm[1], { taskIds: tm[1] === 'packages' ? await _operatorTaskIds() : undefined }); if (f) upPath += (upPath.includes('?') ? '&' : '?') + f; }
+    }
   }
   const headers = { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
-  if (prefer) headers.Prefer = prefer; if (b.headers && typeof b.headers.Range === 'string') headers.Range = b.headers.Range; if (b.headers && b.headers.Accept) headers.Accept = String(b.headers.Accept);
+  if (prefer) headers.Prefer = prefer; if (b.headers && typeof b.headers.Range === 'string') headers.Range = b.headers.Range; if (b.headers && b.headers.Accept && role !== 'operator') headers.Accept = String(b.headers.Accept);   // STAGE 4: the VA always gets the plain JSON array form (no single-object / CSV forms that would skip the projection)
   let up;
   try { up = await fetch(`${SUPABASE_URL}/rest/v1/${upPath}`, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : upBody }); }
   catch (e) { return res.status(502).json({ ok: false, error: 'upstream_unreachable' }); }
   let text = await up.text();
+  if (role === 'operator' && method === 'POST' && up.ok && /^rpc\/mmm_state_save\b/.test(upPath)) {   // the save function returns the whole merged state: project it too (fail closed)
+    try { text = JSON.stringify(spProject(role, JSON.parse(text))); } catch (_) { text = '{}'; }
+  }
   if (role === 'operator' && method === 'GET' && up.ok && /^app_settings(\?|$)/.test(upPath)) {   // shared state / packages backup rows are projected before they leave the server
     try { text = JSON.stringify(spFilterRows(role, JSON.parse(text), { stateKey: DP_STATE_KEY, packagesBackupKey: 'mmm_packages_backup', requestedKey: ((/[?&]key=eq\.([^&]+)/.exec(upPath) || [])[1] && decodeURIComponent(/[?&]key=eq\.([^&]+)/.exec(upPath)[1])) || undefined })); } catch (_) { return res.status(502).json({ ok: false, error: 'projection_failed' }); }
   }
