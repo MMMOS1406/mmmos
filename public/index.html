@@ -13701,12 +13701,14 @@ function _engineNameMatches(taskEngine,configName){
   if(b==='srv english')return a==='srv english';
   return a.includes(b)||b.includes(a);
 }
+function _srvStudioSeparateShort(t){return !!t&&t.engine==='SRV English'&&t.srvPromo===true&&t.srvShortRequestedFrom!=null;}
 function engineWeeklyLoad(configName){
   if(!Array.isArray(D.tasks))return 0;
   return D.tasks.filter(t=>{
     if(!t)return false;
     if(_AUTO_ASSIGN_TERMINAL.has(String(t.status||'').toLowerCase()))return false;
     if(_srvFarsiIsTestTask(t))return false; // SRV Farsi P1-B: test tasks never consume production cadence capacity
+    if(_srvStudioSeparateShort(t))return false; // a Studio Short is extra to the weekly Long slots
     return _engineNameMatches(t.engine,configName);
   }).length;
 }
@@ -14004,7 +14006,7 @@ function autoCreateCadenceTasksForCurrentWeek(){
       if(D.cadenceAutoCreatedSlots[key]){
         // v13.69.30 — same recreation guard as long-form: slot claimed but task may have been discarded
         const shortStillExists=D.tasks.some(function(t){
-          if(!t||(t.cadenceSlotFormat||t.contentFormat)==='long'||_srvFarsiIsTestTask(t))return false; // cadenceSlotFormat: original slot format if a VA changed Long/Short (SRV Farsi)
+          if(!t||(t.cadenceSlotFormat||t.contentFormat)==='long'||_srvFarsiIsTestTask(t)||_srvStudioSeparateShort(t))return false; // cadenceSlotFormat: original slot format if a VA changed Long/Short (SRV Farsi)
           if(!_engineNameMatches(t.engine,cfg.name))return false;
           if(_AUTO_ASSIGN_TERMINAL.has(String(t.status||'').toLowerCase()))return false;
           return String(t.isoDate||'')===iso;
@@ -14017,6 +14019,7 @@ function autoCreateCadenceTasksForCurrentWeek(){
       const collides=D.tasks.some(t=>{
         if(!t)return false;
         if(_srvFarsiIsTestTask(t))return false; // SRV Farsi P1-B: a test task never occupies a production day
+        if(_srvStudioSeparateShort(t))return false;
         if(!_engineNameMatches(t.engine,cfg.name))return false;
         if(_AUTO_ASSIGN_TERMINAL.has(String(t.status||'').toLowerCase()))return false;
         return String(t.isoDate||'')===iso;
@@ -16806,7 +16809,7 @@ async function _srvEnglishV2MarkVaStep(taskId,pkgId,step){
 }
 function _srvEnglishV2PilotReason(code){
   const m={ceo_session_required:'pilot uploads need a signed-in CEO session — sign in again as Mansoor',srv_studio_v2_off:'SRV Studio V2 is switched off on the server',pilot_not_configured:'no pilot is authorized',pilot_disabled:'the pilot authorization is disabled',pilot_expired:'the pilot authorization has expired',
-    task_not_allowlisted:'this task is not one of the two pilot tasks',publisher_session_required:'sign in again (VA or CEO) and retry',va_allowance_not_configured:'no VA upload allowance is authorized',va_allowance_disabled:'the VA upload allowance is switched off',va_allowance_expired:'the VA upload allowance has expired',va_allowance_limit_reached:'the VA allowance uploads have all been used',va_allowance_format_used:'the VA allowance for this format (Long or Short) has already been used',va_allowance_format_not_allowed:'this format is not allowed — SRV Studio uploads Long videos only',production_not_configured:'normal production uploads are not switched on',production_disabled:'normal production uploads are switched off',production_long_only:'SRV Studio uploads Long videos only',production_daily_cap_reached:'today\'s production upload limit has been reached — try again tomorrow',task_retired_or_cancelled:'this task was cancelled or retired',task_closed:'this task is already closed',task_not_found:'the task could not be found on the server — reload and try again',package_not_of_this_task:'this package does not belong to this task',engine_not_producing:'the SRV English engine is paused or in maintenance',production_busy_try_again:'another upload was being recorded — try again',va_busy_try_again:'another VA upload was being recorded — try again',format_mismatch:'the task format does not match its pilot authorization',task_already_uploaded_or_in_progress:'this task already has a pilot upload (or one in progress)',
+    task_not_allowlisted:'this task is not one of the two pilot tasks',short_source_long_not_published:'the Long this Short comes from is not published yet',short_source_long_is_test:'a test song cannot be used for a release',publisher_session_required:'sign in again (VA or CEO) and retry',va_allowance_not_configured:'no VA upload allowance is authorized',va_allowance_disabled:'the VA upload allowance is switched off',va_allowance_expired:'the VA upload allowance has expired',va_allowance_limit_reached:'the VA allowance uploads have all been used',va_allowance_format_used:'the VA allowance for this format (Long or Short) has already been used',va_allowance_format_not_allowed:'this format is not allowed — SRV Studio uploads Long videos only',production_not_configured:'normal production uploads are not switched on',production_disabled:'normal production uploads are switched off',production_long_only:'SRV Studio uploads Long videos only',production_daily_cap_reached:'today\'s production upload limit has been reached — try again tomorrow',task_retired_or_cancelled:'this task was cancelled or retired',task_closed:'this task is already closed',task_not_found:'the task could not be found on the server — reload and try again',package_not_of_this_task:'this package does not belong to this task',engine_not_producing:'the SRV English engine is paused or in maintenance',production_busy_try_again:'another upload was being recorded — try again',va_busy_try_again:'another VA upload was being recorded — try again',format_mismatch:'the task format does not match its pilot authorization',task_already_uploaded_or_in_progress:'this task already has a pilot upload (or one in progress)',
     pilot_limit_reached:'the two pilot uploads have already been used',engine_not_in_test:'the SRV English engine is not in TEST mode',wrong_channel:'the YouTube connection is not the SRV Studio channel',
     pilot_busy_try_again:'another pilot upload was being recorded — try again',uploaded_but_unverified_channel_or_privacy:'YouTube accepted the video but its channel or privacy could not be verified — check YouTube Studio before anything else',
     upload_failed:'the upload to YouTube failed',bad_title:'the title is not valid for YouTube',missing_ai_disclosure:'the description is missing the AI disclosure',video_not_from_this_package:'the video file does not belong to this package',
@@ -17019,36 +17022,62 @@ function _srvEnglishV2CanChooseFormat(task){
   if(_srvEnglishV2PkgForTask(task))return false;
   return _srvEnglishV2TaskIsLong(task)||task.srvPromo===true;
 }
-// Explicit, logged VA choice. LONG → SHORT marks the task a promotional Short; SHORT → LONG restores exactly what the
-// task was. A task that was created as a Short (retired by 026) is never converted.
+// A Short is its OWN production task (CEO order 2026-11-30): choosing SHORT on a Long creates, or reopens, a separate promotional-Short
+// task and leaves the Long exactly as it was. Choosing LONG on that Short returns to the Long. (A task converted by the older behaviour
+// still restores what it was.) Nothing is generated: the Short is cut from a published SRV Studio Long.
 const _srvEnglishV2ShortBlocked={};
 function _srvEnglishV2ChooseFormat(taskId,fmt){
   const task=_srvEnglishTaskById(taskId);
   if(!task||!_srvEnglishV2CanChooseFormat(task))return false;
   const isLong=_srvEnglishV2TaskIsLong(task);
   if((fmt==='short')===!isLong)return true;
-  // CEO 2026-11-15: never turn a task into a Short when there is no built Long to cut it from (the Long list may still be loading — wait for it).
-  if(fmt==='short'&&!_srvEnglishV2PromoSources(task).length){
-    if(!_srvEnglishLongLoadedAt&&!_srvEnglishLongFailed){_srvEnglishV2EnsureLongSources(taskId);return false;}   // the Long list is still loading: try again in a moment
-    _srvEnglishV2ShortBlocked[taskId]=Date.now();_srvEnglishV2Show(taskId);return false;
+  if(fmt==='long'){
+    if(task.srvPromo===true&&task.srvPromoFrom){
+      const f=task.srvPromoFrom;
+      ['isLong','contentType','contentFormat','name'].forEach(function(k){if(f[k]===undefined)delete task[k];else task[k]=f[k];});
+      delete task.srvPromo;delete task.srvPromoFrom;
+      if(!Array.isArray(task.vaOverrides))task.vaOverrides=[];
+      task.vaOverrides.push({field:'format',from:'short (promotional)',to:'long',by:'va-choice (order SRV-STUDIO-V2-029)',at:new Date().toISOString()});
+      if(typeof saveAppState==='function')saveAppState();
+      _srvEnglishV2Show(taskId);return true;
+    }
+    const from=task.srvShortRequestedFrom!=null&&_srvEnglishTaskById(task.srvShortRequestedFrom);
+    if(from){_srvEnglishV2Show(String(from.id));return true;}
+    return false;
+  }
+  if(SRV_STUDIO_LONG_ONLY){ // not switched on (or the configuration is not read yet): read it, then continue or say so; nothing is created
+    _srvEnglishV2ProductionConfig().then(function(){
+      if(!SRV_STUDIO_LONG_ONLY){_srvEnglishV2ChooseFormat(taskId,fmt);return;}
+      _srvEnglishV2ShortBlocked[taskId]={why:'off'};_srvEnglishV2Show(taskId);
+    });
+    return false;
+  }
+  // never create a Short when there is no published Long to cut it from (the Long list may still be loading — wait for it)
+  if(!_srvEnglishV2PromoSources(task).length){
+    if(!_srvEnglishLongLoadedAt&&!_srvEnglishLongFailed){_srvEnglishV2EnsureLongSources(taskId);return false;}
+    _srvEnglishV2ShortBlocked[taskId]={why:'nolong'};_srvEnglishV2Show(taskId);return false;
   }
   delete _srvEnglishV2ShortBlocked[taskId];
-  if(!Array.isArray(task.vaOverrides))task.vaOverrides=[];
-  const at=new Date().toISOString();
-  if(fmt==='short'){
-    task.srvPromoFrom={isLong:task.isLong,contentType:task.contentType,contentFormat:task.contentFormat,name:task.name};
-    task.isLong=false;task.contentType='Short';task.contentFormat='short';task.srvPromo=true;
-    task.name=String(task.name||'').replace(/\bLong\b/,'Short');
-    task.vaOverrides.push({field:'format',from:'long',to:'short (promotional extract of an existing Long)',by:'va-choice (order SRV-STUDIO-V2-029)',at});
-  }else if(fmt==='long'&&task.srvPromo===true&&task.srvPromoFrom){
-    const f=task.srvPromoFrom;
-    ['isLong','contentType','contentFormat','name'].forEach(function(k){if(f[k]===undefined)delete task[k];else task[k]=f[k];});
-    delete task.srvPromo;delete task.srvPromoFrom;
-    task.vaOverrides.push({field:'format',from:'short (promotional)',to:'long',by:'va-choice (order SRV-STUDIO-V2-029)',at});
-  }else return false;
+  const short=_srvEnglishV2ShortTaskFor(task);
   if(typeof saveAppState==='function')saveAppState();
-  _srvEnglishV2Show(taskId);
+  _srvEnglishV2Show(String(short.id));
   return true;
+}
+// The open, not-yet-started separate Short task, or a new one. A Short task never takes a Long's weekly slot (see the cadence checks).
+function _srvEnglishV2ShortTaskFor(longTask){
+  const open=(D.tasks||[]).find(function(t){return _srvEnglishIsTask(t)&&t.srvPromo===true&&t.srvShortRequestedFrom!=null&&!_srvEnglishV2TaskIsLong(t)&&_srvEnglishV2CanChooseFormat(t);});
+  if(open)return open;
+  const id=(D.tasks||[]).reduce(function(m,t){return Math.max(m,Number(t&&t.id)||0);},0)+1;
+  const now=new Date(),two=function(n){return String(n).padStart(2,'0');};
+  const t={id:id,engine:'SRV English',channel:longTask.channel||'SRV English',platform:longTask.platform||'YouTube',
+    name:'SRV English — '+(longTask.mood||'Female — Emotional')+' · Short',mood:longTask.mood||'Female — Emotional',status:'assigned',
+    contentType:'Short',contentFormat:'short',isLong:false,srvPromo:true,srvShortRequestedFrom:longTask.id,
+    day:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][now.getDay()],isoDate:now.getFullYear()+'-'+two(now.getMonth()+1)+'-'+two(now.getDate()),
+    createdAt:Date.now(),reviewStatus:'pending',assignmentReason:'[va-short] a separate promotional Short; the Long task is unchanged'};
+  if(_srvEnglishIsTestTask(longTask))t.isTest=true; // a Short asked for from a test task stays a test
+  D.tasks.push(t);
+  _srvEnglishEnsureIdentity();
+  return t;
 }
 // CEO 2026-11-15 (false "No SRV Studio Long has been built yet"). Two causes, both fixed: (1) the package list did not finish loading in time (see the
 // data-proxy shim) and (2) the app keeps only the newest 200 packages and drops a package whose title equals a newer one's (fetchPackagesFromTable); a
@@ -17088,6 +17117,9 @@ function _srvEnglishV2PromoSources(task){
   return (D.packages||[]).concat(_srvEnglishLongCache.filter(function(p){return p&&!_have.has(String(p.id));})).filter(function(p){
     if(!p||p.engine!=='SRV English'||_srvEnglishV2IsPromoPkg(p))return false;
     if(uid&&p.srvTaskUid===uid)return false;
+    if(!((p.srvProduction&&p.srvProduction.youtubeVideoId)||(p.srvVa&&p.srvVa.youtubeVideoId)||(p.srvPilot&&p.srvPilot.youtubeVideoId)||p._srvYtLongId||p.youtubeVideoId))return false; // published Longs only
+    const src=p.srvTaskUid?_srvEnglishTaskByUid(p.srvTaskUid):null;
+    if((src&&_srvEnglishIsTestTask(src))||/^\s*\[TEST\]/i.test(String((p.srvPublish&&p.srvPublish.title)||p.title||'')))return false; // test content never feeds a release
     if(!(p._srvAudioUrl||p._srvLongVideoUrl)||!String(p.title||'').trim())return false;
     const t=p.srvTaskUid?_srvEnglishTaskByUid(p.srvTaskUid):null;
     const isLong=t?_srvEnglishV2TaskIsLong(t):(p.contentFormat==='long'||p.contentType==='Long'||!!p._srvLongVideoUrl);
@@ -17107,10 +17139,12 @@ function _srvEnglishV2FormatSelectorHtml(task,taskId){
   const isLong=_srvEnglishV2TaskIsLong(task);
   const btn=function(fmt,label,sub,on){return `<button onclick="_srvEnglishV2ChooseFormat('${escHTML(taskId)}','${fmt}')" aria-pressed="${on}" style="flex:1;padding:10px;border-radius:9px;cursor:pointer;font-family:'Syne',sans-serif;text-align:left;background:${on?'rgba(201,168,76,0.16)':'transparent'};border:1px solid ${on?'rgba(201,168,76,0.6)':'rgba(255,255,255,0.12)'};color:${on?'#c9a84c':'var(--dim)'}"><div style="font-size:12px;font-weight:800">${label}</div><div style="font-size:10px;margin-top:2px;opacity:.85">${sub}</div></button>`;};
   return `<div style="margin-bottom:12px"><div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">FORMAT</div>
-    <div id="srv2fmtsel_${escHTML(taskId)}" style="display:flex;gap:8px">${btn('long','LONG','New song · 1920×1080',isLong)}${btn('short','SHORT','25–35 s from an existing Long · 1080×1920',!isLong)}</div>${_srvEnglishV2ShortBlocked[taskId]?'<div id="srv2short_blocked_'+escHTML(taskId)+'" style="margin-top:8px;font-size:11px;color:#fca5a5;line-height:1.5">⚠ This task was kept as a LONG: a Short can only be created from an existing, built SRV Studio Long, and none is available yet.</div>':''}</div>`;
+    <div id="srv2fmtsel_${escHTML(taskId)}" style="display:flex;gap:8px">${btn('long','LONG','New song · 1920×1080',isLong)}${btn('short','SHORT','25–35 s from a published Long · its own task',!isLong)}</div>${_srvEnglishV2ShortBlocked[taskId]?'<div id="srv2short_blocked_'+escHTML(taskId)+'" style="margin-top:8px;font-size:11px;color:#fca5a5;line-height:1.5">⚠ '+(_srvEnglishV2ShortBlocked[taskId].why==='off'?'Shorts are not switched on yet in the SRV Studio production configuration. Nothing was created.':'No Short was created: a Short can only be cut from a published SRV Studio Long, and none is available.')+'</div>':''}</div>`;
 }
+let _srvEnglishV2ShortCfgChecked=false;
 function _srvEnglishV2PromoGenerateHtml(task,taskId){
   _srvEnglishV2EnsureLongSources(taskId);
+  if(SRV_STUDIO_LONG_ONLY&&!_srvEnglishV2ShortCfgChecked){_srvEnglishV2ShortCfgChecked=true;_srvEnglishV2ProductionConfig().then(function(){if(!SRV_STUDIO_LONG_ONLY)_srvEnglishV2Show(taskId);});}
   const src=_srvEnglishV2PromoSources(task);
   const sel=_srvEnglishV2PromoSel[taskId]||(_srvEnglishV2PromoSel[taskId]={});
   if(!src.some(function(x){return String(x.pkg.id)===String(sel.longPkgId);}))sel.longPkgId=src[0]?String(src[0].pkg.id):null;

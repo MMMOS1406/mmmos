@@ -12,7 +12,7 @@ const row = (id, engine, ct, title, extra, ageMin) => ({ package_id: id, engine,
 const rows = []; let age = 0;
 for (let i = 0; i < 4; i++) rows.push(row('pkg_179' + (1000 + i), 'SRV English', 'Short', 'Song Number ' + i, { srvShortOf: { longPkgId: 'pkg_178' + (1000 + i) }, _srvShortVideoUrl: 'https://x/s' + i + '.webm' }, age++)); // newer Shorts, SAME title as the Longs below
 for (let i = 0; i < 150; i++) rows.push(row('pkg_177' + String(1000 + i), i % 2 ? 'SRV Farsi' : 'NextWave', i % 2 ? 'Long' : 'Short Script', 'Filler ' + i, {}, age++));
-const longs = []; for (let i = 0; i < 6; i++) { const id = 'pkg_178' + (1000 + i); longs.push(id); rows.push(row(id, 'SRV English', 'Long', i < 4 ? 'Song Number ' + i : 'Other Song ' + i, { _srvLongVideoUrl: 'https://x/l' + i + '.webm', _srvAudioUrl: 'https://x/l' + i + '.mp3', srvRender: { durationSec: 200 } }, age++)); }
+const longs = []; for (let i = 0; i < 6; i++) { const id = 'pkg_178' + (1000 + i); longs.push(id); rows.push(row(id, 'SRV English', 'Long', i < 4 ? 'Song Number ' + i : 'Other Song ' + i, { _srvYtLongId: 'ytLongVid0' + i, _srvLongVideoUrl: 'https://x/l' + i + '.webm', _srvAudioUrl: 'https://x/l' + i + '.mp3', srvRender: { durationSec: 200 } }, age++)); }
 for (let i = 0; i < 40; i++) rows.push(row('pkg_176' + String(1000 + i), 'SRV Farsi', 'Short', 'Older ' + i, {}, age++));
 const fixture = makeFixture(); const st = JSON.parse(fixture.settings.mmm_finance_v118);
 st.tasks.push({ id: 9101, engine: 'SRV English', name: 'SRV English — Female · Long (auto-created)', status: 'assigned', isoDate: '2026-10-05', day: 'Monday', contentType: 'Long', contentFormat: 'long', isLong: true, srvUid: 'srve_1_9101', mood: 'Female — Emotional', autoCreated: true, createdAt: 1 });

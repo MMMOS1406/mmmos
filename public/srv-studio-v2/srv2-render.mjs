@@ -877,7 +877,7 @@ export async function srv2RenderVideo(opts) {
   const thumbAvatar = opts.thumbAvatar && opts.thumbAvatar.id !== (opts.avatar && opts.avatar.id) ? opts.thumbAvatar : null;
   if (thumbAvatar && !srv2AvatarProductionReady(thumbAvatar)) throw new Error('Only a final-master image can be used for the thumbnail');
   const thumbPrepared = thumbAvatar ? srv2PrepareSource(await srv2LoadImage(thumbAvatar.src), thumbAvatar.crop) : prepared;
-  const thumbInfo = Object.assign(srv2PaintThumbnail(tc.getContext('2d'), thumbPrepared, thumbAvatar || opts.avatar, { W: th.W, H: th.H, logo, wordmark: !clean, close: clean }), { avatarId: (thumbAvatar || opts.avatar || {}).id || null });
+  const thumbInfo = Object.assign(srv2PaintThumbnail(tc.getContext('2d'), thumbPrepared, thumbAvatar || opts.avatar, { W: th.W, H: th.H, logo, wordmark: !clean || kind === 'short', close: clean && kind === 'long' }), { avatarId: (thumbAvatar || opts.avatar || {}).id || null });
   const thumbBlob = await canvasToBlob(tc, th.type, th.quality);
 
   // captureStream(0) + requestFrame(): every painted frame becomes exactly one video frame (captureStream(fps)

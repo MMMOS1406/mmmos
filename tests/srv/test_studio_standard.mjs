@@ -60,6 +60,27 @@ ok('production upload: playlist added once, release slot planned, settings read 
 const test = await run({ name: 'SRV English — Long [TEST]', isTest: true });
 ok('test upload: no playlist, no release slot, marked as a test in the ledger', test.out.status === 200 && test.calls.playlist === 0 && !test.out.json.plannedRelease && test.out.json.playlist.status === 'skipped' && test.ledger.entries[0].test === true, test.out.json);
 
+// a Short (CEO order 2026-11-30: restore the original workflow): cut from a published, non-test Long; its own task; Shorts Collection and Sunday slot unchanged
+{
+  const base = { id: 'pkg_800', engine: 'SRV English', srvTaskUid: 'srve_1791000000000_200', title: 'Song', _srvLongVideoUrl: 'https://x.test/l.mp4', srvProduction: { youtubeVideoId: 'abcdefghijk' } };
+  const shortRun = async (longPkg, longTask) => {
+    const settings = new Map([[P.SRV2_PROD_KEY, JSON.stringify({ enabled: true, formats: ['long', 'short'], dailyCap: 5, channelId: 'UC0nzWQX6AaUqlF5FozNpWPg' })]]);
+    const video = 'https://x.test/storage/v1/object/public/srv-assets/pkg_901/s.mp4';
+    const shortPkg = { id: 'pkg_901', engine: 'SRV English', srvTaskUid: 'srve_1791000000001_301', title: 'Song', _srvShortVideoUrl: video, srvRender: { durationSec: 30, width: 1080, height: 1920 }, srvShortOf: { longPkgId: 'pkg_800', durationSec: 30, startSec: 60 } };
+    const tasks = { srve_1791000000001_301: { id: 301, engine: 'SRV English', status: 'assigned', contentType: 'Short', contentFormat: 'short', isLong: false, srvPromo: true }, srve_1791000000000_200: longTask };
+    let playlistKind = null;
+    const out = await P.srv2RunProductionUpload({ now: () => Date.parse('2026-12-01T00:00:00Z'), flagOn: async () => true, getSetting: async (k) => (settings.has(k) ? { text: settings.get(k) } : null), casSetting: async (k, a, b) => { settings.set(k, b); return true; }, engineState: async () => 'running', taskByUid: async (u) => tasks[u] || null, getPackage: async (id) => (id === 'pkg_901' ? shortPkg : longPkg), lookupChannel: async () => ({ channel_id: 'UC0nzWQX6AaUqlF5FozNpWPg' }), upload: async () => ({ status: 200, json: { ok: true, youtubeVideoId: 'zzzzzzzzzzz', channelId: 'UC0nzWQX6AaUqlF5FozNpWPg', privacyStatus: 'private' } }), newId: () => 'pr_2', afterUpload: async ({ kind }) => { playlistKind = kind; return { status: 'added' }; } },
+      { taskUid: 'srve_1791000000001_301', kind: 'short', pkgId: 'pkg_901', videoUrl: video, title: 'Song — Night Drive Deep House #Shorts', description: S.srvStudioDescription('short'), tags: [] }, { supabaseUrl: 'https://x.test' });
+    return { out, playlistKind };
+  };
+  const good = await shortRun(base, { id: 200, engine: 'SRV English', status: 'done', isLong: true });
+  ok('Short from a published Long: uploaded privately, Short playlist, planned release slot', good.out.status === 200 && good.playlistKind === 'short' && !!good.out.json.plannedRelease, good.out.json);
+  ok('Short from an unpublished Long is refused', (await shortRun({ ...base, srvProduction: undefined }, { id: 200, engine: 'SRV English' })).out.json.error === 'short_source_long_not_published');
+  ok('Short from a test song is refused', (await shortRun(base, { id: 200, engine: 'SRV English', isTest: true })).out.json.error === 'short_source_long_is_test');
+  const render = (await import('node:fs')).readFileSync(new URL('../../public/srv-studio-v2/srv2-render.mjs', import.meta.url), 'utf8');
+  ok('a Short keeps its original cover (small wordmark, original crop); only Long and Mix are clean', render.includes("wordmark: !clean || kind === 'short', close: clean && kind === 'long'"));
+}
+
 // artist image rotation
 const reg = AV.emptyRegistry('srv_english');
 const item = AV.makeItem({ id: 'up_e_x', business: 'srv_english', value: { artist: 'female', label: 'n', focus: { fx: 0.5, fy: 0.4, fw: 0.2 }, type: 'jpeg', width: 1672, height: 941 }, sha256: 's', bytes: 1, paths: {}, urls: { src: 'a', thumb: 'b' }, by: 'operator', at: 'x' });
