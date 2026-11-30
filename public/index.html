@@ -11945,6 +11945,8 @@ function renderVAOperatorMode(tab){
   var html='';
   html+='<div style="max-width:480px;margin:0 auto;padding:4px 0">';
 
+  // VA Task Center (CEO-approved instructions) sits above Operator Mode
+  if(typeof window!=='undefined'&&window.MMMTasks)html+=window.MMMTasks.center();
   // Header
   html+='<div style="font-size:13px;font-weight:800;color:var(--gold);letter-spacing:2px;margin-bottom:16px;font-family:\'JetBrains Mono\',monospace">⚙️ OPERATOR MODE</div>';
 
@@ -17488,6 +17490,7 @@ function renderSRVEnglishLifecycleCard(task){
     </div>
     ${_srvLifecycleProgressBar(stage)}
     ${_expBanner(task)}
+    ${typeof window!=='undefined'&&window.MMMTasks?window.MMMTasks.taskCard(task):''}
     ${stageContent}
   </div>`;
 }
@@ -19667,6 +19670,7 @@ function renderSRVFarsiLifecycleCard(task){
     </div>
     ${_srvLifecycleProgressBar(stage)}
     ${_expBanner(task)}
+    ${typeof window!=='undefined'&&window.MMMTasks?window.MMMTasks.taskCard(task):''}
     ${_srvFarsiShortSourceHtml(pkg)}
     ${stageContent}
   </div>`;
@@ -31065,6 +31069,7 @@ function renderFactory(){
      (Family / VA calls pass straight through). The older opt-in admin shell (public/shell.js, flag mmm_shell_admin_v1) is no longer loaded: one CEO experience. -->
 <script src="/finance/financeSources.js"></script><script src="/finance/finVerified.js"></script>   <!-- Finance V2 phase 3B: verified-only display rules (a figure is shown only with a known source, period and verification; otherwise "No verified data") -->   <!-- Finance V2 phase 1: source/age labels for financial figures (display only; reads Finance state, writes nothing) -->
 <script src="/contentExperiments.js"></script>
+<script src="/vaTaskCenter.js"></script>
 <script src="/home2.js"></script>
 <script src="/avatar-library.js"></script>   <!-- SRV avatar library: loads the library for the CEO and the VA and applies it to the existing Generate/Build/Rebuild avatar lists (CEO order 2026-11-11) -->
 </body>

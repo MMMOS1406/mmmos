@@ -39,6 +39,7 @@ import { studioShortGate as _slGate } from '../lib/srvStudioPolicy.mjs'; // SRV 
 import { parseSessionToken as _splitSessionToken } from '../lib/ceoSession.mjs'; // S-D: one strict token-shape check for the CEO, VA and Family verifiers
 import { nextwaveV2BindEvidenceDeterministically, nextwaveV2RecoverComparisonSecondSide } from '../lib/nextwaveV2EvidenceBinding.mjs'; // Phase 5.2/5.2A — deterministic evidence/label binding + one-slot comparison recovery, kept in their own zero-dependency module so they're testable without this file's ffmpeg dependency
 import { nextwaveV2BuildStoryboard } from '../lib/nextwaveV2StoryboardBrain.mjs'; // Autonomous Storyboard Brain — deterministic semantic grouping / role binding / evidence provenance; reuses this file's segmenter, number regex, words-to-number parser and treatment classifier via injected deps
+import * as CB from '../lib/creativeBrief.mjs'; // VA Task Center (pure rules: versions, CEO approval, optional production task, VA view, status)
 import { srvStudioV2FlagEnabled, SRV_STUDIO_V2_SYSTEM, buildSrvStudioV2UserPrompt, finalizeSrvStudioV2Package } from '../lib/srvStudioV2Music.mjs'; // SRV Studio V2 (Checkpoint B) — used only when the srv_studio_v2_enabled flag is on
 import { stripLearningInputs as _stripLearningInputs } from '../lib/generationInputs.mjs'; // G0/C4 — legacy learning inputs (directives, auto rules, stale strategy, retention-ranked winners) never reach SRV music generation
 import { verifyCronSignature as _verifyCronSignature, cronSignature as _cronSignature } from '../lib/cronAuth.mjs'; // G1/S-A — the cron entry point's derived signature for the internal analytics hop
@@ -9086,6 +9087,69 @@ async function _impRead(business) {   // throws when the stored document cannot 
 }
 async function _impWrite(business, oldText, doc) { return await srvStudioV2PilotCas(_impKey(business), oldText, JSON.stringify(doc)); }   // compare-and-set: a concurrent change makes it return false (409), never overwrites
 async function _impContext(business) { const yr = await (async () => { try { const r = await sbGet('app_settings?key=eq.' + _yppStoreKey + '&select=value&limit=1'); return Array.isArray(r) && r[0] ? r[0].value : null; } catch (_) { return null; } })(); return { store: _yppParseStore(yr), sw: await _growthLoadSwitch() }; }
+// ── VA TASK CENTER — CEO-approved instruction tasks for the VA ───────────────
+// One document per business (app_settings creative_briefs_<business>; not readable through the data proxy by the VA or Family). The CEO writes,
+// approves and cancels; the VA reads the APPROVED view and reports a status. Nothing here changes a production task, schedule or publishing rule.
+async function _cbRead(business) {   // throws when a stored document cannot be read or belongs to another business: a write never starts from a guess
+  const r = await sbGet('app_settings?key=eq.' + CB.briefsKey(business) + '&select=value&limit=1');
+  if (!Array.isArray(r)) throw new Error('briefs_unreadable');
+  if (!r[0]) return { text: null, doc: CB.emptyDoc(business) };
+  const text = typeof r[0].value === 'string' ? r[0].value : JSON.stringify(r[0].value); const doc = CB.sanitizeDoc(text, business); if (!doc) throw new Error('briefs_document_invalid');
+  return { text, doc };
+}
+async function _cbTasks() {
+  const r = await sbGet('app_settings?key=eq.' + DP_STATE_KEY + '&select=value&limit=1'); if (!Array.isArray(r) || !r[0]) throw new Error('tasks_unreadable');
+  const st = typeof r[0].value === 'string' ? JSON.parse(r[0].value) : r[0].value; if (!st || !Array.isArray(st.tasks)) throw new Error('tasks_unreadable'); return st.tasks;
+}
+const _cbBusiness = (x) => (Object.prototype.hasOwnProperty.call(CB.BRIEF_BUSINESSES, String(x)) ? String(x) : null);
+async function creativeBriefList(req, res) {
+  if (!(await requireCeoSession(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  const business = _cbBusiness((req.method === 'POST' ? req.body : req.query)?.business); if (!business) return res.status(400).json({ ok: false, error: 'unknown_business' });
+  try {
+    const [{ doc }, tasks] = await Promise.all([_cbRead(business), _cbTasks()]);
+    return res.status(200).json({ ok: true, business, rev: doc.rev, briefs: doc.briefs, tasks: CB.taskOptions(doc, tasks), active: CB.activeView(doc, tasks) });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'va_task_center_unavailable' }); }
+}
+async function creativeBriefActive(req, res) {
+  const role = await _sessionRole(req); if (role !== 'ceo' && role !== 'operator') return res.status(401).json({ ok: false, error: 'session_required' });
+  const business = _cbBusiness((req.method === 'POST' ? req.body : req.query)?.business); if (!business) return res.status(400).json({ ok: false, error: 'unknown_business' });
+  try {
+    const [{ doc }, tasks] = await Promise.all([_cbRead(business), _cbTasks()]);
+    return res.status(200).json({ ok: true, business, briefs: CB.activeView(doc, tasks), areas: CB.AREAS });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'va_task_center_unavailable' }); }
+}
+async function creativeBriefWrite(req, res, kind) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!(await requireCeoSession(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  const b = req.body || {}; const business = _cbBusiness(b.business); if (!business) return res.status(400).json({ ok: false, error: 'unknown_business' });
+  try {
+    const { text, doc } = await _cbRead(business);
+    if (b.base_rev === undefined || Number(b.base_rev) !== doc.rev) return res.status(409).json({ ok: false, error: 'conflict', detail: 'the task list changed; reload and try again' });
+    let r;
+    if (kind === 'save') {
+      const chosen = b.content && String(b.content.production_task_id || '');   // refuse an experiment, foreign or finished production task already at save time
+      if (chosen) { const t = (await _cbTasks()).find((x) => CB.taskId(x) === chosen); const problem = CB.taskProblem(t, business); if (problem) return res.status(409).json({ ok: false, error: problem, detail: 'production task ' + chosen }); }
+      r = CB.saveVersion(doc, { brief_id: b.brief_id ? String(b.brief_id) : null, content: b.content }, Date.now());
+    } else r = CB.decide(doc, { brief_id: String(b.brief_id || ''), version: b.version, decision: String(b.decision || ''), note: b.note }, await _cbTasks(), Date.now());
+    if (r.error) return res.status(r.error === 'brief_not_found' ? 404 : 409).json({ ok: false, error: r.error, detail: r.detail || null });
+    if (!(await srvStudioV2PilotCas(CB.briefsKey(business), text, JSON.stringify(r.doc)))) return res.status(409).json({ ok: false, error: 'conflict', detail: 'the task list changed meanwhile; reload and try again' });
+    return res.status(200).json({ ok: true, rev: r.doc.rev, brief: r.brief });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'va_task_center_failed' }); }
+}
+async function creativeBriefReport(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  const role = await _sessionRole(req); if (role !== 'ceo' && role !== 'operator') return res.status(401).json({ ok: false, error: 'session_required' });
+  const b = req.body || {}; const business = _cbBusiness(b.business); if (!business) return res.status(400).json({ ok: false, error: 'unknown_business' });
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {   // append-only: retry on a concurrent change
+      const { text, doc } = await _cbRead(business);
+      const r = CB.addReport(doc, { brief_id: String(b.brief_id || ''), version: b.version, state: String(b.state || ''), note: b.note }, role, Date.now());
+      if (r.error) return res.status(r.error === 'brief_not_found' ? 404 : (r.error === 'ceo_decision_only' ? 403 : 409)).json({ ok: false, error: r.error, detail: r.detail || null });
+      if (await srvStudioV2PilotCas(CB.briefsKey(business), text, JSON.stringify(r.doc))) return res.status(200).json({ ok: true, rev: r.doc.rev });
+    }
+    return res.status(409).json({ ok: false, error: 'conflict' });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'va_task_center_failed' }); }
+}
 async function growthImprovementStart(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   if (!(await requireCeoSession(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
@@ -21875,6 +21939,11 @@ export default async function handler(req, res) {
     if (action === 'growth_report')              return await growthReport(req, res); // Growth system: Decision Center model (CEO or VA session; reads only)
     if (action === 'growth_tags_set')            return await growthTagsSet(req, res); // G6 production tags (CEO session; derived data only)
     if (action === 'growth_content_refresh')     return await growthContentRefresh(req, res); // G5 content strategy: relink videos to packages (CEO session; derived data only)
+    if (action === 'creative_brief_list')        return await creativeBriefList(req, res);     // VA Task Center, CEO: every task with versions and status
+    if (action === 'creative_brief_save')        return await creativeBriefWrite(req, res, 'save');
+    if (action === 'creative_brief_decide')      return await creativeBriefWrite(req, res, 'decide');   // approve / cancel (CEO)
+    if (action === 'creative_brief_active')      return await creativeBriefActive(req, res);   // CEO + VA: approved tasks only
+    if (action === 'creative_brief_report')      return await creativeBriefReport(req, res);   // execution status
     if (action === 'growth_improvement_start')   return await growthImprovementStart(req, res); // improvement tracking (CEO session; records only)
     if (action === 'growth_improvement_update')  return await growthImprovementUpdate(req, res); // improvement tracking (CEO session; records only)
     if (action === 'decision_engine')            return await decisionEngine(req, res); // v13.58.1
