@@ -52,18 +52,18 @@ check('summary: observed evidence states organic change and the paid share; neve
 check('summary: advisory flag set; hypothesis (if any) is labelled as such', sm.advisory === true && (sm.hypothesis === null || /^Hypothesis/.test(sm.hypothesis)));
 c = card(mk(), { counters: { subscribers: 18, history: hist } });
 check('summary: catalog reset → status label "GROWTH UNPROVEN · NEW CATALOG", no percentage', /GROWTH UNPROVEN/.test(c.status.label) && c.status.delta_pct === null && /after the catalog reset/.test(c.summary.problem));
-// Long-only policy
+// SRV Studio publishes Shorts, Long songs and Mixes (CEO order 2026-11-30): the former Long-only filter is gone
 const studioDash = (extra) => mk({ business: 'srv_studio', formats: { window: { from: '2026-10-22', to: '2026-11-18' }, rows: [{ type: 'long', views: 237, watch_hours: 5.2, avg_view_duration_sec: 92, views_share_pct: 5.6 }, { type: 'short', views: 3995, watch_hours: 7.6, avg_view_duration_sec: 18, views_share_pct: 94.4 }] },
   recommendations: [{ id: 'format', finding: 'Format split', priority: 'Medium', outcome: 'CONTINUE', evidence: { metric: 'm', value: 'v', volume_ok: false }, diagnosis: { kind: 'confirmed', text: 't' }, action: 'Keep producing all three formats.', success: 's' },
     { id: 'x_shorts', finding: 'f', priority: 'High', outcome: 'TEST', evidence: { metric: 'm', value: 'v', volume_ok: true }, diagnosis: { kind: 'hypothesis', text: 't' }, action: 'Post three more Shorts this week.', success: 's' }], ...extra });
 c = buildHomeCard({ business: 'srv_studio', name: 'SRV Studio', dash: studioDash(), rows: [], counters: { subscribers: 18, history: [] }, pipeline: null, nowMs: NOW });
 const allText = JSON.stringify([c.recommendations, c.summary]);
-check('Long-only: no recommendation or summary tells SRV Studio to produce / post / resume Shorts', !/(produc|post|resum|upload|publish)\w*[^."]*\bShorts?\b/i.test(c.recommendations.map((r) => r.action).join(' ') + c.summary.action), c.recommendations.map((r) => r.id).join());
-check('Long-only: the "format" and "shorts_to_long" recommendations never reach the card for SRV Studio', !c.recommendations.some((r) => r.id === 'format' || r.id === 'shorts_to_long' || r.id === 'x_shorts'));
-check('Long-only: a Long-video evaluation recommendation is offered, labelled insufficient sample (237 views < 1,000)', c.recommendations.some((r) => r.id === 'long_eval' && r.sample === 'insufficient' && r.outcome === 'WAIT FOR DATA'), c.recommendations.map((r) => r.id + ':' + r.sample).join());
-check('Long-only: the card carries the policy note and the unproven-sample caveat; Short figures stay as historical evidence', c.policy && c.policy.long_only && c.summary.caveats.some((x) => /Long-only/.test(x)) && c.summary.caveats.some((x) => /unproven, not failed/.test(x)));
+check('three formats: a Short recommendation backed by the data reaches the SRV Studio card', c.recommendations.some((r) => r.id === 'x_shorts'), c.recommendations.map((r) => r.id).join());
+check('three formats: no summary or caveat still says SRV Studio is Long-only', !/Long-only/.test(allText) && !c.summary.caveats.some((x) => /Long-only/.test(x)));
+check('three formats: Long, Short and Mix figures are reported separately with watch hours', c.formats && c.formats.long.watch_hours === 5.2 && c.formats.short.watch_hours === 7.6 && c.formats.long.views === 237 && c.formats.short.views === 3995, JSON.stringify(c.formats));
+check('the card carries the three-format policy note', c.policy && c.policy.long_only === false && /Shorts \(discovery\), Long songs and Mixes/.test(c.policy.note), JSON.stringify(c.policy));
 const F = buildHomeCard({ business: 'silk_road_voices', name: 'F', dash: studioDash(), rows: [], counters: { subscribers: 18, history: [] }, pipeline: null, nowMs: NOW });
-check('Long-only applies to SRV Studio only (policy table)', Object.keys(POLICY).join() === 'srv_studio' && F.policy === null && F.recommendations.some((r) => r.id === 'x_shorts' || r.id === 'format' || r.id === 'long_eval') === (F.recommendations.some((r) => r.id === 'x_shorts' || r.id === 'format')));
+check('the format policy note applies to SRV Studio only (policy table)', Object.keys(POLICY).join() === 'srv_studio' && F.policy === null);
 // low-sample handling
 const rows = [{ video_id: 'v1', title: 'One view', published_at: '2026-11-01T00:00:00Z', view_count: 1 }, { video_id: 'v2', title: 'Two', published_at: '2026-11-02T00:00:00Z', view_count: 2 }, { video_id: 'v3', title: 'Three', published_at: '2026-11-03T00:00:00Z', view_count: 3 }, { video_id: 'v4', title: 'Big', published_at: '2026-11-01T00:00:00Z', view_count: 900 }];
 c = buildHomeCard({ business: 'b', name: 'B', dash: mk(), rows, counters: { subscribers: 1, history: [] }, pipeline: null, nowMs: NOW });

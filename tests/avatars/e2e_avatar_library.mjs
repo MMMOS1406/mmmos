@@ -131,7 +131,9 @@ try {
   const fe = await img(p, 1672, 941); files.push(fe); const ue = await upload(p, fe, { label: 'English portrait' });
   check('English upload works (Female only, no artist choice)', ue.canGo && /added to the library/i.test(ue.msg2) && reg.srv_english.items.length === 1 && reg.srv_english.items[0].artist === 'female', ue.msg2);
   const eid = reg.srv_english.items[0].id;
-  check('the English avatar is in the rotation pool the SRV English screens use', await p.evaluate((id) => !!srv2AvatarById(id) && srv2AvatarPool().some((x) => x.id === id), eid));
+  check('a new English upload can be chosen at once but is NOT in the automatic rotation', await p.evaluate((id) => !!srv2AvatarById(id) && !srv2AvatarPool().some((x) => x.id === id) && _srvEnglishV2AvatarLibrary().some((x) => x.id === id), eid));
+  await p.evaluate((id) => document.querySelector('.avl [data-avl="rotation_on"][data-id="' + id + '"]').click(), eid); await new Promise((r) => setTimeout(r, 900));
+  check('the CEO can add it to the rotation', reg.srv_english.items[0].rotation === true && await p.evaluate((id) => srv2AvatarPool().some((x) => x.id === id), eid));
   check('English record shape: collection final, hdReady, native size, focus', await p.evaluate((id) => { const a = srv2AvatarById(id); return a.collection === 'final' && a.quality.hdReady === true && a.native.w > 1200 && a.focus.fw > 0 && a.orientation === 'landscape' && a.formats.includes('long'); }, eid));
   await p.evaluate(() => { window.confirm = () => true; document.querySelector('.avl [data-avl="remove"][data-id="srv2-fm-01"]').click(); }); await W(p, 1000);
   check('English remove: leaves the rotation pool but stays resolvable for packages that use it', await p.evaluate(() => !srv2AvatarPool().some((x) => x.id === 'srv2-fm-01') && !!srv2AvatarById('srv2-fm-01') && srv2AvatarPool().length === 19));

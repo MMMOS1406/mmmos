@@ -44,7 +44,7 @@ import { srvStudioV2FlagEnabled, SRV_STUDIO_V2_SYSTEM, buildSrvStudioV2UserPromp
 import { stripLearningInputs as _stripLearningInputs } from '../lib/generationInputs.mjs'; // G0/C4 — legacy learning inputs (directives, auto rules, stale strategy, retention-ranked winners) never reach SRV music generation
 import { verifyCronSignature as _verifyCronSignature, cronSignature as _cronSignature } from '../lib/cronAuth.mjs'; // G1/S-A — the cron entry point's derived signature for the internal analytics hop
 import { acquire as _cronLockAcquire, release as _cronLockRelease, captureOutcome as _captureOutcome, runSucceeded as _runSucceeded } from '../lib/cronLock.mjs'; // G1/S-B — database-backed single-flight + short cooldown (no schema change)
-import { srv2RunPilotUpload, srv2RunVaUpload, srv2RunRetitleJob, srv2RunProductionUpload } from '../lib/srvStudioV2Pilot.mjs'; // SRV Studio V2 (E3 pilot; 023 VA allowance + one-time retitle), server-enforced
+import { srv2RunPilotUpload, srv2RunVaUpload, srv2RunRetitleJob, srv2RunProductionUpload, srv2CompareUpload } from '../lib/srvStudioV2Pilot.mjs'; // SRV Studio V2 (E3 pilot; 023 VA allowance + one-time retitle), server-enforced
 import { srv2EnsurePlaylist, srv2RunPlaylistSync, srv2YouTubeAdapter } from '../lib/srvStudioV2Playlists.mjs'; // SRV-STUDIO-V2-030 SRV Studio playlists (verified IDs only)
 import { srv2RunMixOp, srv2MixYouTubeAdapter } from '../lib/srvStudioV2MixServer.mjs'; // SRV-STUDIO-V2-033 Monthly Mix (off unless app_settings.srv_studio_v2_mix is enabled)
 import { srvfRunMixOp, srvfVerifyAdapter } from '../lib/srvFarsiMixServer.mjs'; // SRV Farsi Mix (CEO order 2026-11-12): integrated private-first chunked YouTube upload; OFF unless app_settings.srv_farsi_mix enables it
@@ -5253,6 +5253,7 @@ async function srvStudioV2ProductionUpload(req, res) {
       by: who.role,
       // SRV-STUDIO-V2-030: after a verified upload, add it to its SRV Studio playlist (verified IDs; failures never undo the upload)
       afterUpload: async ({ kind, videoId, conn }) => srv2EnsurePlaylist(srv2YouTubeAdapter((await _refreshYoutubeToken(conn.refresh_token)).accessToken), kind, videoId),
+      verifyUpload: async ({ videoId, conn, expected }) => srv2CompareUpload(await srv2YouTubeAdapter((await _refreshYoutubeToken(conn.refresh_token)).accessToken).getVideo(videoId), expected),
     }, req.body || {}, { supabaseUrl: SUPABASE_URL });
     return res.status(out.status).json(out.json);
   } catch (e) {
@@ -11810,7 +11811,7 @@ async function srvAvatarUpload(req, res) {
       thumb: await sbStorageUpload(paths.thumb, thumb, 'image/jpeg'),
     };
     const item = srvAvMakeItem({ id, business, value: v.value, sha256, bytes: image.length, paths, urls, by: role, at });
-    if (old) { item.createdBy = old.createdBy; item.createdAt = old.createdAt; item.replacedBy = role; item.replacedAt = at; item.status = old.status; }
+    if (old) { item.createdBy = old.createdBy; item.createdAt = old.createdAt; item.replacedBy = role; item.replacedAt = at; item.status = old.status; if (old.rotation === undefined) delete item.rotation; else item.rotation = old.rotation; }
     const fresh = await _srvAvRead(business);              // re-read just before the write (another upload may have landed)
     fresh.items = fresh.items.filter((x) => x.id !== id).concat([item]); fresh.rev = (fresh.rev || 0) + 1;
     await _srvAvWrite(business, fresh);

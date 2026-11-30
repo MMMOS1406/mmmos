@@ -466,7 +466,7 @@ canvas.mini-chart{width:100%!important;height:100px!important;display:block}
 
 <script>
 const API_URL='/api/generate';
-const SRV_STUDIO_LONG_ONLY=true; // CEO policy (effective 2026-11-23): SRV Studio produces Long videos only; no new Shorts. The server enforces the same rule from the production configuration.
+let SRV_STUDIO_LONG_ONLY=true; // follows app_settings.srv_studio_v2_production (formats); stays true until that configuration lists "short". The server enforces the same rule.
 const SUPABASE_URL='https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_KEY='sb_publishable_ef6g4pLPYfDrXnTwGxSUuA_hAjrrF_i';
 // CEO-017B — database access goes through the server. Every browser call to <SUPABASE_URL>/rest/v1/... is replayed by
@@ -12709,7 +12709,7 @@ function _srvEnglishResetPublishCalendar(){
   const _nextSat=new Date(_nextFri); _nextSat.setDate(_nextFri.getDate()+1);
   const _nextSun=new Date(_nextFri); _nextSun.setDate(_nextFri.getDate()+2);
   const _fmt=function(d){return d.toLocaleDateString('en-US',{month:'short',day:'numeric'});};
-  alert('SRV English calendar reset ✓\nSRV Studio is Long-only: the next Long publishes Fri '+_fmt(_nextFri)+'.');
+  alert('SRV English calendar reset ✓\nThe next SRV Studio Long publishes Fri '+_fmt(_nextFri)+'.');
 }
 // v13.74.0 — one-click production task for SRV English
 function vaStartEnglishProductionTask(){
@@ -15219,6 +15219,7 @@ function _srvEnglishV2StampPkg(task,pkg){
 // ── Review: editable fields ──────────────────────────────────────────────────
 const SRV_STUDIO_V2_EDIT_FIELDS=[
   {key:'title',label:'SONG TITLE',input:true,max:100},
+  {key:'hook',label:'HOOK LINE',input:true,max:140},
   {key:'lyrics',label:'FULL LYRICS',rows:12},
   {key:'shortLyrics',label:'SHORT LYRICS',rows:6},
   {key:'sunoPrompt',label:'SUNO STYLE PROMPT — FULL SONG',rows:4},
@@ -15263,7 +15264,15 @@ function _srvEnglishV2BuildKeys(task,pkg){
 function _srvEnglishV2FieldsFor(task,pkg){
   const used=_srvEnglishV2BuildKeys(task,pkg);
   if(used.promo)return []; // 029: the song (title, lyrics, prompt) is the Long's and is not edited here; only the caption is
-  return SRV_STUDIO_V2_EDIT_FIELDS.filter(f=>f.key==='title'||f.key===used.lyrics||f.key===used.sunoPrompt);
+  return SRV_STUDIO_V2_EDIT_FIELDS.filter(f=>f.key==='title'||(f.key==='hook'&&used.isLong)||f.key===used.lyrics||f.key===used.sunoPrompt);
+}
+// SRV Studio standard (CEO order 2026-11-30). 'clean' is the current presentation; a task inside a running test and an already
+// published video stay 'legacy'. Same rule as srvStudioPresentation() in lib/srvStudioStandard.mjs (a test checks both agree).
+const SRV_STUDIO_STD='studio-clean-1';
+function _srvEnglishV2Presentation(task,pkg){
+  if(task&&task.experiment)return 'legacy';
+  if(pkg&&pkg.srvPublish&&!(pkg.srvRender&&pkg.srvRender.standard===SRV_STUDIO_STD))return 'legacy';
+  return 'clean';
 }
 // ── SRV-STUDIO-V2-021: caption freshness ─────────────────────────────────────
 // The YouTube caption is derived from the title + this format's lyrics. _srvV2Meta records what it was derived
@@ -15281,6 +15290,12 @@ function _srvEnglishV2MetaSrc(task,pkg){
 // not stale (its description is simply built without one) unless its song was edited.
 function _srvEnglishV2CaptionState(task,pkg){
   const p=pkg||{};const cur=_srvEnglishV2MetaSrc(task,p);const m=p._srvV2Meta||null;
+  if(_srvEnglishV2Presentation(task,p)==='clean'){
+    // the permanent description: a hand-written one is used as written; otherwise it must be the standard text, never an old per-song caption
+    if(m&&m.manual&&m.manual.captionYT)return {fresh:true,manual:true,reason:'',src:cur};
+    const std=(m&&m.std===SRV_STUDIO_STD)||(p.srvDescriptionStd===SRV_STUDIO_STD&&!(p._srvV2Edits||{}).captionYT&&!(m&&m.src));
+    return {fresh:!!std,manual:false,reason:std?'':'auto_outdated',src:cur};
+  }
   if(m&&m.manual&&m.manual.captionYT){const f=m.manual.captionYT.src===cur;return {fresh:f,manual:true,reason:f?'':'manual_outdated',src:cur};}
   if(m&&m.src){const f=m.src===cur;return {fresh:f,manual:false,reason:f?'':'auto_outdated',src:cur};}
   // Packages from before this order: the generated caption matches the generated song until the title or this
@@ -15364,8 +15379,7 @@ function srv2ValidatePackage(pkg,opts){
   // 5. Night Drive atmosphere
   const imagery=SRV2_NIGHT_IMAGERY.filter(function(w){return new RegExp('\\b'+w+'\\b','i').test(allLyrics);});
   if(!/night drive/i.test(prompt))add('nightdrive','Night Drive atmosphere','fail','Suno prompt does not name night drive');
-  else if(!imagery.length)add('nightdrive','Night Drive atmosphere','warn','Prompt sets night drive, but the lyrics carry no night or motion image');
-  else add('nightdrive','Night Drive atmosphere','pass','Prompt sets night drive; lyrics use '+imagery.slice(0,4).join(', '));
+  else add('nightdrive','Night Drive atmosphere','pass','Prompt sets night drive'+(imagery.length?'; lyrics use '+imagery.slice(0,4).join(', '):' (the lyrics need not mention night or driving)'));
 
   // 6. Title originality
   const title=String(p.title||'').trim();
@@ -15385,8 +15399,6 @@ function srv2ValidatePackage(pkg,opts){
   const sung=srv2SungLines(lyr);
   const hook=String(p.hook||'').trim()||sung[0]||'';
   const hookWords=srv2Words(hook).length;
-  const firstLines=sung.slice(0,2).join(' ');
-  const hookOpens=!!hook&&srv2Contain(hook,firstLines)>=0.7;
   const lines=String(lyr).split('\n');
   let chorusText='';let inChorus=false;
   lines.forEach(function(l){const m=l.trim().match(/^\[([^\]]+)\]$/);if(m){inChorus=/chorus/i.test(m[1])&&!/pre/i.test(m[1]);return;}if(inChorus)chorusText+=' '+l;});
@@ -15399,14 +15411,15 @@ function srv2ValidatePackage(pkg,opts){
   const hookIssues=[];
   if(!hook)hookIssues.push('no hook');
   if(hookWords>14)hookIssues.push('hook is '+hookWords+' words');
-  if(!hookOpens)hookIssues.push('the song does not open with the hook');
   if(!hookInChorus)hookIssues.push('the chorus does not carry the hook');
+  const titleLead=srv2Words(p.title||'').join(' ');
+  if(isLong&&titleLead&&chorusText&&!srv2Words(chorusText).join(' ').includes(titleLead))hookIssues.push('the chorus does not carry the title phrase');
   if(cliches.length)hookIssues.push('cliché: '+cliches.join(', '));
   if(longLines)hookIssues.push(longLines+' line(s) over 12 words');
   if(distinctShare<(isLong?0.45:0.5))hookIssues.push('too repetitive ('+Math.round(distinctShare*100)+'% distinct lines)');
   if(!hook||hookIssues.length>=3)add('hook','Hook and chorus quality','fail',hookIssues.join('; '));
   else if(hookIssues.length)add('hook','Hook and chorus quality','warn',hookIssues.join('; '));
-  else add('hook','Hook and chorus quality','pass','Opens with a '+hookWords+'-word hook'+(isLong?' that the chorus repeats':'')+'; singable lines; no clichés');
+  else add('hook','Hook and chorus quality','pass',hookWords+'-word hook'+(isLong?' carried by the chorus':'')+'; singable lines; no clichés');
 
   // 8. Long / Short format
   const fmtIssues=[];
@@ -15419,7 +15432,7 @@ function srv2ValidatePackage(pkg,opts){
     if(!sec.some(function(s){return /bridge/.test(s);}))fmtIssues.push('no [Bridge]');
     const n=srv2SungLines(p.lyrics).length;
     if(n<18||n>40)fmtIssues.push(n+' sung lines (18-40 expected)');
-    if(!/3:\d\d/.test(String(p.sunoPrompt||'')))fmtIssues.push('Suno prompt has no 3-minute runtime');
+    if(!/[34]:\d\d/.test(String(p.sunoPrompt||'')))fmtIssues.push('Suno prompt has no 3:30-4:30 runtime');
   }else{
     const n=srv2SungLines(p.shortLyrics).length;
     if(n<4||n>8)fmtIssues.push(n+' short lines (4-8 expected)');
@@ -15429,7 +15442,7 @@ function srv2ValidatePackage(pkg,opts){
   }
   if(fmtIssues.length>=2)add('format',isLong?'Long arrangement':'Short (30s) arrangement','fail',fmtIssues.join('; '),true);
   else if(fmtIssues.length)add('format',isLong?'Long arrangement':'Short (30s) arrangement','warn',fmtIssues.join('; '));
-  else add('format',isLong?'Long arrangement':'Short (30s) arrangement','pass',isLong?'Verses, 2+ choruses, bridge, 3-minute runtime':'4-8 unlabelled lines, 0:30 runtime, vocal at 0:00');
+  else add('format',isLong?'Long arrangement':'Short (30s) arrangement','pass',isLong?'Verses, 2+ choruses, bridge, full-length runtime':'4-8 unlabelled lines, 0:30 runtime, vocal at 0:00');
 
   const weights={female:2,english:1.5,original:1,deephouse:1.5,nightdrive:1,title:1,hook:1.5,format:1,adult:0.5};
   let total=0,got=0;
@@ -15639,18 +15652,38 @@ function _srvEnglishV2AvatarHtml(task,pkg,taskId,stage){
       </div>
       <div style="flex:1;min-width:0">
         <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;font-family:'JetBrains Mono',monospace">ARTIST IMAGE · ${a.archived?'ARCHIVED CONCEPT':'AVATAR'} ${String(a.number).padStart(2,'0')}${a.title?' · '+escHTML(a.title):''}</div>
-        <div style="font-size:11px;color:var(--text);margin-top:3px">${pos.n?('Image '+pos.n+' of '+pos.of+' in rotation'):(a.archived?(canChange?'Earlier concept image — Next avatar moves this task to the final collection':'Earlier concept image (archived)'):'Held — outside the rotation pool')} · ${escHTML(a.moods.map(m=>({romantic:'Romantic',emotional:'Melancholic',hopeful:'Hopeful'})[m]||m).join(' / '))}${pkg.srvAvatar.inherited?' · kept from the previous package':''}</div>
+        <div style="font-size:11px;color:var(--text);margin-top:3px">${pos.n?('Image '+pos.n+' of '+pos.of+' in rotation'):(a.archived?(canChange?'Earlier concept image — Next avatar moves this task to the final collection':'Earlier concept image (archived)'):(a.uploaded?'Chosen image — not in the automatic rotation':'Held — outside the rotation pool'))} · ${escHTML(a.moods.map(m=>({romantic:'Romantic',emotional:'Melancholic',hopeful:'Hopeful'})[m]||m).join(' / '))}${pkg.srvAvatar.inherited?' · kept from the previous package':''}</div>
         <div style="font-size:10px;color:${a.archived?'#f59e0b':'var(--dim)'};margin-top:3px">${escHTML(srv2AvatarQualityLabel(a))}</div>
       </div>
       ${canChange?`<button onclick="_srvEnglishV2ToggleAvatarLibrary('${pkgId}')" style="flex:0 0 auto;padding:8px 12px;background:rgba(201,168,76,0.10);border:1px solid rgba(201,168,76,0.35);border-radius:8px;color:#c9a84c;font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif;margin-right:6px">🖼 Choose from library (${_srvEnglishV2AvatarLibrary().length})</button>`:''}
       ${canChange?`<button onclick="_srvEnglishV2NextAvatar('${taskId}','${pkgId}')" style="flex:0 0 auto;padding:8px 12px;background:rgba(139,92,246,0.10);border:1px solid rgba(139,92,246,0.35);border-radius:8px;color:#a78bfa;font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif">↻ Next avatar</button>`:''}
-    </div>${canChange?`<div id="srv2avlib_${pkgId}" style="display:none;margin:-6px 0 14px;padding:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.25);border-radius:10px">${_srvEnglishV2AvatarLibraryHtml(taskId,pkgId,a.id)}</div>`:''}`;
+    </div>${canChange?`<div id="srv2avlib_${pkgId}" style="display:none;margin:-6px 0 14px;padding:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.25);border-radius:10px">${_srvEnglishV2AvatarLibraryHtml(taskId,pkgId,a.id)}</div>`+_srvEnglishV2ThumbSelectHtml(pkg,taskId,pkgId):''}`;
+}
+// Thumbnail image: the same photograph as the video, or another approved image chosen for this song (saved and verified).
+function _srvEnglishV2ThumbSelectHtml(pkg,taskId,pkgId){
+  const cur=(pkg.srvThumbAvatar&&pkg.srvThumbAvatar.id)||'';
+  const opts=_srvEnglishV2AvatarLibrary().map(function(a){return `<option value="${escHTML(a.id)}"${a.id===cur?' selected':''}>${escHTML(a.uploaded?(a.title||a.id):('Avatar '+String(a.number).padStart(2,'0')+(a.title?' · '+a.title:'')))}</option>`;}).join('');
+  return `<label style="display:block;margin:-6px 0 14px;font-size:10px;color:var(--dim);font-family:'JetBrains Mono',monospace;letter-spacing:1px">THUMBNAIL IMAGE
+    <select id="srv2thumbsel_${pkgId}" onchange="_srvEnglishV2ChooseThumb('${taskId}','${pkgId}',this.value)" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0d0d13;border:1px solid rgba(201,168,76,0.30);border-radius:8px;color:var(--text);font-size:12px"><option value="">Same photograph as the video</option>${opts}</select></label>`;
+}
+async function _srvEnglishV2ChooseThumb(taskId,pkgId,avatarId){
+  const pkg=(D.packages||[]).find(p=>String(p.id||'')===String(pkgId));
+  if(!pkg)return false;
+  if(avatarId&&!_srvEnglishV2AvatarLibrary().some(x=>x.id===avatarId))return false;
+  const prev=pkg.srvThumbAvatar;
+  pkg.srvThumbAvatar=avatarId?{id:avatarId,assignedAt:new Date().toISOString()}:null;
+  if(typeof saveAppState==='function')saveAppState();
+  const res=await _srvEnglishV2Persist(pkg,['srvThumbAvatar']);
+  if(!res.ok){pkg.srvThumbAvatar=prev;if(typeof saveAppState==='function')saveAppState();alert('The thumbnail image could not be saved ('+_srvEnglishV2FailMsg(res)+'). Nothing was changed.');return false;}
+  _srvEnglishV2Show(taskId);
+  return true;
 }
 // ── SRV-STUDIO-V2-029: the full approved SRV Studio avatar library ──
 // Every approved image: final collection, rotation-eligible, HD-ready, never archived (the archived concept crops and
 // the held alternate are excluded). Same monochrome cinematic set for Long and Short. "Next avatar" (rotation) stays.
 function _srvEnglishV2AvatarLibrary(){
-  return srv2AvatarPool().filter(a=>_srvEnglishV2AvatarProductionReady(a));
+  // rotation images, plus uploaded images kept out of the automatic rotation but available to choose
+  return SRV_STUDIO_V2_AVATARS.filter(a=>(a.rotationEligible||a.selectable)&&!a.archived&&_srvEnglishV2AvatarProductionReady(a));
 }
 function _srvEnglishV2AvatarLibraryHtml(taskId,pkgId,curId){
   const lib=_srvEnglishV2AvatarLibrary();
@@ -15708,9 +15741,9 @@ function _srvEnglishV2OnInput(pkgId,key){
 const _srvEnglishV2Unsaved={}; // pkgId -> { key: { value, msg, at } }
 function _srvEnglishV2Norm(key,v){
   v=String(v==null?'':v);
-  return key==='title'?v.replace(/\s+/g,' ').trim():key==='captionYT'?v.replace(/[ \t]+$/gm,'').trim():v;
+  return key==='title'||key==='hook'?v.replace(/\s+/g,' ').trim():key==='captionYT'?v.replace(/[ \t]+$/gm,'').trim():v;
 }
-const SRV_STUDIO_V2_FIELD_LABEL={title:'SONG TITLE',lyrics:'FULL LYRICS',shortLyrics:'SHORT LYRICS',sunoPrompt:'SUNO STYLE PROMPT — FULL SONG',shortSunoPrompt:'SUNO STYLE PROMPT — SHORT',captionYT:'YOUTUBE CAPTION'};
+const SRV_STUDIO_V2_FIELD_LABEL={title:'SONG TITLE',hook:'HOOK LINE',lyrics:'FULL LYRICS',shortLyrics:'SHORT LYRICS',sunoPrompt:'SUNO STYLE PROMPT — FULL SONG',shortSunoPrompt:'SUNO STYLE PROMPT — SHORT',captionYT:'YOUTUBE DESCRIPTION'};
 // Keys whose box (if on screen) differs from the saved package, plus keys whose last save failed.
 function _srvEnglishV2DirtyKeys(pkgId){
   const pkg=(D.packages||[]).find(p=>String(p.id||'')===String(pkgId));
@@ -15858,7 +15891,7 @@ async function _srvEnglishV2VerifySaved(task,pkg,opts){
   return {ok:true};
 }
 // Saves one field. Resolves true only after the write was committed and read back with the same values.
-const SRV_STUDIO_V2_CAPTION_FIELD={key:'captionYT',label:'YOUTUBE CAPTION',rows:6,max:4000};
+const SRV_STUDIO_V2_CAPTION_FIELD={key:'captionYT',label:'YOUTUBE DESCRIPTION',rows:6,max:4000};
 async function _srvEnglishV2SaveField(pkgId,key,opts){
   opts=opts||{};
   const def=key==='captionYT'?SRV_STUDIO_V2_CAPTION_FIELD:SRV_STUDIO_V2_EDIT_FIELDS.find(f=>f.key===key);
@@ -15874,6 +15907,7 @@ async function _srvEnglishV2SaveField(pkgId,key,opts){
     if(val.length>def.max){_srvEnglishV2SetFieldStatus(pkgId,key,'⚠ YouTube titles are limited to '+def.max+' characters','#ef4444');return false;}
     el.value=val;
   }
+  if(key==='hook'){val=val.replace(/\s+/g,' ').trim().slice(0,def.max);el.value=val;}
   if(key==='captionYT'){
     val=val.replace(/[ \t]+$/gm,'').trim();
     if(val.length>def.max){_srvEnglishV2SetFieldStatus(pkgId,key,'⚠ The caption is limited to '+def.max+' characters','#ef4444');return false;}
@@ -15893,10 +15927,20 @@ async function _srvEnglishV2SaveField(pkgId,key,opts){
     if(val)manual.captionYT={at:now,src:_srvEnglishV2MetaSrc(task,pkg)};else delete manual.captionYT;
     meta.manual=manual;delete meta.suggest;pkg._srvV2Meta=meta;
   }
+  const derived=[];
+  if(key==='title'){pkg.thumbnailText=val;pkg.shortTitle=val;derived.push('thumbnailText','shortTitle');}
+  if(key==='lyrics'&&_srvEnglishV2Presentation(task,pkg)==='clean'){
+    const norm=function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9']+/g,' ').trim();};
+    if(pkg.hook&&!norm(val).includes(norm(pkg.hook))){
+      // the first line of the chorus (never of the pre-chorus); without a chorus, the renderer's own rule
+      try{const R=await _srvEnglishV2Renderer();const ch=val.match(/\[(?:final )?chorus[^\]]*\]\s*\n\s*([^\n\[]+)/i);pkg.hook=ch?ch[1].trim():R.srv2HookLine({lyrics:val});derived.push('hook');const h=document.getElementById(_srvEnglishV2FieldId(pkgId,'hook'));if(h)h.value=pkg.hook;}catch(_){}
+    }
+  }
+  if(key==='captionYT'&&val){pkg.hashtags=(val.match(/#[\p{L}\p{N}_]+/gu)||[]).join(' ')||pkg.hashtags;derived.push('hashtags');}
   if(typeof saveAppState==='function')saveAppState();
   _srvEnglishV2SetFieldStatus(pkgId,key,'Saving…','#c9a84c');
   const act=document.getElementById('srv2fa_'+pkgId+'_'+key);if(act)act.innerHTML='';
-  const res=await _srvEnglishV2Persist(pkg,key==='captionYT'?[key,'captionYouTube','_srvV2Meta','_srvV2Edits']:[key,'_srvV2Edits']);
+  const res=await _srvEnglishV2Persist(pkg,(key==='captionYT'?[key,'captionYouTube','_srvV2Meta','_srvV2Edits']:[key,'_srvV2Edits']).concat(derived));
   if(!res.ok){
     // The package keeps what the database holds (every preview and payload is built from saved content); the
     // typed text stays in the box and the field is recorded as NOT saved, which blocks Approve, Build and Publish.
@@ -15942,7 +15986,7 @@ async function _srvEnglishV2SaveAll(pkgId,opts){
   for(const f of _srvEnglishV2FieldsFor(task,pkg).concat([SRV_STUDIO_V2_CAPTION_FIELD])){
     const el=document.getElementById(_srvEnglishV2FieldId(pkgId,f.key));
     if(!el)continue;
-    const cur=f.key==='title'?String(el.value).replace(/\s+/g,' ').trim():f.key==='captionYT'?String(el.value).replace(/[ \t]+$/gm,'').trim():String(el.value);
+    const cur=f.key==='title'||f.key==='hook'?String(el.value).replace(/\s+/g,' ').trim():f.key==='captionYT'?String(el.value).replace(/[ \t]+$/gm,'').trim():String(el.value);
     if(cur===String(pkg[f.key]||''))continue;
     if(f.key==='title'||f.key===used.lyrics||(f.key==='captionYT'&&!cur))textChanged=true;
     const ok=await _srvEnglishV2SaveField(pkgId,f.key,{skipCaption:true});
@@ -15968,12 +16012,19 @@ async function _srvEnglishV2RegenCaption(pkg){
   const isLong=used.isLong;
   const lyrics=String(pkg[used.lyrics]||'');
   const src=_srvEnglishV2MetaSrc(task,pkg); // what this caption is generated from
+  const clean=_srvEnglishV2Presentation(task,pkg)==='clean';
   try{
-    const r=await fetch('/api/ops?action=srv_english_regen_caption',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({title:pkg.title||'',lyrics,isLong}),
-    });
-    const d=await r.json().catch(function(){return{};});
+    let d;
+    if(clean){
+      const R=await _srvEnglishV2Renderer();const kind=isLong?'long':'short';
+      d={ok:true,captionYT:R.srvStudioDescription(kind),hashtags:R.srvStudioHashtagsIn(R.srvStudioDescription(kind)).join(' ')};
+    }else{
+      const r=await fetch('/api/ops?action=srv_english_regen_caption',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({title:pkg.title||'',lyrics,isLong}),
+      });
+      d=await r.json().catch(function(){return{};});
+    }
     if(seq!==_srvEnglishV2CapSeq[pkgId])return {ok:false,superseded:true}; // a newer edit started its own refresh
     if(!d.ok||!d.captionYT)throw new Error(d.error||'no caption returned');
     if(src!==_srvEnglishV2MetaSrc(task,pkg))return {ok:false,superseded:true}; // the song changed while waiting
@@ -15984,16 +16035,17 @@ async function _srvEnglishV2RegenCaption(pkg){
     }else{
       pkg.captionYT=d.captionYT;
       pkg.captionYouTube=d.captionYT;
-      meta.src=src;meta.at=new Date().toISOString();delete meta.suggest;
+      meta.src=src;meta.at=new Date().toISOString();delete meta.suggest;if(clean)meta.std=SRV_STUDIO_STD;else delete meta.std;
     }
     pkg._srvV2Meta=meta;
-    if(d.hashtags)pkg.hashtags=d.hashtags;
+    if(d.hashtags&&!manual)pkg.hashtags=d.hashtags;
     if(typeof saveAppState==='function')saveAppState();
     const ok=(await _srvEnglishV2Persist(pkg,['captionYT','captionYouTube','_srvV2Meta'])).ok;
+    if(ok===true&&typeof savePackageToSupabase==='function')await _srvSavePackageQueued(pkg);
     const capEl=document.getElementById(_srvEnglishV2FieldId(pkgId,'captionYT'));
     if(capEl&&!manual){capEl.value=pkg.captionYT;_srvEnglishV2SetFieldStatus(pkgId,'captionYT','✓ Saved','#22c55e');}
     const legacyCap=document.getElementById('srv2cap_'+pkgId);if(legacyCap&&!manual)legacyCap.textContent=pkg.captionYT;
-    if(st){st.textContent=ok!==true?'⚠ Caption updated here but not saved to the database':manual?'Your edited caption was kept. A new caption was generated from the latest song — choose below.':'✓ Caption updated from the latest saved title and lyrics';st.style.color=ok!==true?'#ef4444':manual?'#f59e0b':'#22c55e';}
+    if(st){st.textContent=ok!==true?'⚠ Description updated here but not saved to the database':manual?'Your edited description was kept.':clean?'✓ Standard SRV Studio description':'✓ Caption updated from the latest saved title and lyrics';st.style.color=ok!==true?'#ef4444':manual?'#f59e0b':'#22c55e';}
     _srvEnglishV2CaptionUi(pkgId);
     return {ok:ok===true,kept:manual};
   }catch(e){
@@ -16014,7 +16066,8 @@ function _srvEnglishV2CaptionUi(pkgId){
   let line,col,acts=[];
   const dirty=_srvEnglishV2DirtyKeys(pkgId);
   if(dirty.length){line='⚠ Not up to date — '+escHTML(dirty.map(k=>SRV_STUDIO_V2_FIELD_LABEL[k]||k).join(', '))+' '+(dirty.length>1?'are':'is')+' not saved. The caption and WHAT WILL PUBLISH still use the last saved title “'+escHTML(String(pkg.title||''))+'”. Save, or nothing can be approved or published.';col='#ef4444';}
-  else if(s.fresh&&s.manual){line='✓ Your edited caption · matches the latest title and lyrics';col='#22c55e';}
+  else if(s.fresh&&s.manual){line=_srvEnglishV2Presentation(_srvEnglishV2TaskForPkg(pkg),pkg)==='clean'?'✓ Your edited description · used as written':'✓ Your edited caption · matches the latest title and lyrics';col='#22c55e';}
+  else if(s.fresh&&_srvEnglishV2Presentation(_srvEnglishV2TaskForPkg(pkg),pkg)==='clean'){line='✓ Standard SRV Studio description';col='#22c55e';}
   else if(s.fresh){line='✓ Up to date with the latest saved title and lyrics';col='#22c55e';}
   else if(s.reason==='manual_outdated'){line='⚠ You edited this caption before the title or lyrics changed. It will not be replaced automatically — keep it or use a new one.';col='#f59e0b';acts=[btn('_srvEnglishV2KeepManualCaption','Keep my caption','#22c55e'),sug?btn('_srvEnglishV2UseSuggestedCaption','Use the new caption','#c9a84c'):btn('_srvEnglishV2RegenCaptionNow','Generate a new caption to compare','#c9a84c')];}
   else{line='⚠ Out of date with the latest title or lyrics — it will be refreshed before Build; it cannot be published as is.';col='#ef4444';acts=[btn('_srvEnglishV2RegenCaptionNow','↻ Refresh caption now','#c9a84c')];}
@@ -16046,7 +16099,7 @@ async function _srvEnglishV2UseSuggestedCaption(pkgId){
   if(sug.src!==_srvEnglishV2MetaSrc(_srvEnglishV2TaskForPkg(pkg),pkg)){return _srvEnglishV2RegenCaption(pkg).then(()=>false);} // song changed again
   const prev={c:pkg.captionYT,y:pkg.captionYouTube,m:pkg._srvV2Meta};
   const meta=Object.assign({},pkg._srvV2Meta);const manual=Object.assign({},meta.manual||{});delete manual.captionYT;
-  meta.manual=manual;meta.src=sug.src;meta.at=new Date().toISOString();delete meta.suggest;
+  meta.manual=manual;meta.src=sug.src;meta.at=new Date().toISOString();delete meta.suggest;if(_srvEnglishV2Presentation(_srvEnglishV2TaskForPkg(pkg),pkg)==='clean')meta.std=SRV_STUDIO_STD;
   pkg.captionYT=sug.captionYT;pkg.captionYouTube=sug.captionYT;pkg._srvV2Meta=meta;
   const ok=(await _srvEnglishV2Persist(pkg,['captionYT','captionYouTube','_srvV2Meta'])).ok;
   if(ok!==true){pkg.captionYT=prev.c;pkg.captionYouTube=prev.y;pkg._srvV2Meta=prev.m;_srvEnglishV2SetFieldStatus(pkgId,'captionYT','⚠ Not saved to the database — try again','#ef4444');}
@@ -16064,10 +16117,10 @@ async function _srvEnglishV2FillPreview(pkgId){
   try{
     const R=await _srvEnglishV2Renderer();
     const kind=_srvEnglishV2TaskIsLong(task)?'long':'short';
-    const m=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey:srvStudioV2MoodKeyClient(task.mood||task.mode),publishAt:null});
+    const m=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey:srvStudioV2MoodKeyClient(task.mood||task.mode),publishAt:null,presentation:_srvEnglishV2Presentation(task,pkg)});
     const s=_srvEnglishV2CaptionState(task,pkg);
     const dirty=_srvEnglishV2DirtyKeys(pkgId);
-    el.textContent=(dirty.length?'⚠ NOT READY TO PUBLISH — not saved: '+dirty.map(k=>SRV_STUDIO_V2_FIELD_LABEL[k]||k).join(', ')+'. This preview shows the last SAVED values, which differ from what is on screen.\n\n':'')+(s.fresh?'':'⚠ NOT READY TO PUBLISH — the caption is out of date.\n\n')+'Title: '+m.title+'\nTags: '+m.tags.join(', ')+'\n\nDescription:\n'+m.description;
+    el.textContent=(task.experiment?'This task belongs to a running test: it keeps the presentation the test started with.\n\n':'')+(dirty.length?'⚠ NOT READY TO PUBLISH — not saved: '+dirty.map(k=>SRV_STUDIO_V2_FIELD_LABEL[k]||k).join(', ')+'. This preview shows the last SAVED values, which differ from what is on screen.\n\n':'')+(s.fresh?'':'⚠ NOT READY TO PUBLISH — the caption is out of date.\n\n')+'Title: '+m.title+'\nTags: '+m.tags.join(', ')+'\n\nDescription:\n'+m.description;
   }catch(e){el.textContent='Preview unavailable: '+((e&&e.message)||e);}
 }
 // Shown when the opposite format's field was edited or holds the only text: copies it into this format's box
@@ -16131,7 +16184,7 @@ function _srvEnglishV2ReviewHtml(task,pkg,taskId,pkgId){
   return `${_srvEnglishV2QualityHtml(task,pkg)}
     <div style="padding:10px 12px;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.22);border-radius:8px;font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:12px">
       ${used.promo?'This is a <strong style="color:var(--text)">promotional Short</strong> of the Long above. Check the caption, choose the cover image, then approve.':'This is a <strong style="color:var(--text)">'+fmt+'</strong> task: only its '+fmt+' lyrics and '+fmt+' Suno prompt are shown, built and published.'} Edit any field, then press <strong style="color:var(--text)">Save</strong>; saved edits survive a reload.
-      Saving a new title or lyrics refreshes the YouTube caption. A caption you edit yourself is kept as written and never replaced without your choice.
+      The title is formatted automatically from the song name. A description you edit yourself is kept as written.
       ${edited.length?'<div style="margin-top:4px">Edited so far: '+edited.map(k=>escHTML(k==='captionYT'?'YouTube caption':label(k))).join(', ')+'</div>':''}
     </div>
     ${notices}
@@ -16139,7 +16192,7 @@ function _srvEnglishV2ReviewHtml(task,pkg,taskId,pkgId){
     <div class="pkg-section">
       <div class="pkg-label"><span>WHAT WILL PUBLISH (EXACT YOUTUBE METADATA)</span></div>
       <div class="pkg-content" id="srv2prev_${pkgId}" style="white-space:pre-wrap;max-height:260px;overflow-y:auto">Loading…</div>
-      <div style="font-size:10px;color:var(--dim);margin-top:4px">Hashtags are the controlled SRV Studio set for ${fmt} videos; the song title is added to the tags.</div>
+      <div style="font-size:10px;color:var(--dim);margin-top:4px">SRV Studio uses one permanent description and hashtag set per format. Edit the description only when this release needs it; clear the box and Save to return to the standard. Lyrics stay in MMMOS and are not published in the description.</div>
     </div>
     <div id="srv2approve_st_${pkgId}" style="font-size:11px;margin-top:10px;font-family:'JetBrains Mono',monospace"></div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
@@ -16240,8 +16293,11 @@ async function _srvEnglishV2Build(pkgId,taskId){
     }
     pkg._srvShortVideoUrl=null;pkg._srvLongVideoUrl=null;pkg._srvThumbUrl=null;pkg.srvRender=null;
     if(typeof saveAppState==='function')saveAppState();
+    const presentation=task.experiment?'legacy':'clean';
+    const thumbAv=pkg.srvThumbAvatar&&pkg.srvThumbAvatar.id?srv2AvatarById(pkg.srvThumbAvatar.id):null;
+    if(pkg.srvThumbAvatar&&pkg.srvThumbAvatar.id&&(!thumbAv||!_srvEnglishV2AvatarProductionReady(thumbAv)))throw new Error('the chosen thumbnail image is not available — choose it again');
     const out=await R.srv2RenderVideo({
-      kind,audio:audio.file,avatar:av,imageUrl:av.src,title:pkg.title||'',
+      kind,presentation,thumbAvatar:thumbAv,audio:audio.file,avatar:av,imageUrl:av.src,title:pkg.title||'',
       ...(section?{startSec:section.startSec,maxDuration:section.durationSec}:{}),
       lyrics:pkg[used.lyrics]||'',shortLyrics:pkg[used.lyrics]||'',hook:_srvEnglishV2HookFor(R,task,pkg),
       fx:R.SRV2_FX_DEFAULTS, // D5 production defaults: camera, atmosphere, film, music response on; rain off
@@ -16277,7 +16333,7 @@ async function _srvEnglishV2Build(pkgId,taskId){
 // package (029). Nothing here talks to Suno.
 // <srv2-mp3-check>
 const SRV2_MP3_LIMITS={minBytes:200*1024,maxBytes:40*1024*1024,
-  long:{minSec:120,maxSec:420,okMinSec:165,okMaxSec:270},short:{minSec:15,maxSec:90,okMinSec:25,okMaxSec:40}};
+  long:{minSec:120,maxSec:420,okMinSec:200,okMaxSec:270},short:{minSec:15,maxSec:90,okMinSec:25,okMaxSec:40}};
 function srv2Mp3Check(f,L){
   L=L||SRV2_MP3_LIMITS;const errors=[],warnings=[];const name=String(f&&f.name||''),type=String(f&&f.type||'').toLowerCase();
   if(!/\.mp3$/i.test(name)&&!/^audio\/(mpeg|mp3)$/.test(type))errors.push('This is not an MP3 file ('+(name||'no name')+').');
@@ -16436,8 +16492,13 @@ async function _srvEnglishV2Publish(pkgId,taskId){
     if(taskTest)pkg.isTest=true;
     if(test)_srvEnglishV2ReleaseSlot(pkg);
     else if(typeof _assignPublishSlot==='function')_assignPublishSlot(pkg);
+    const presentation=_srvEnglishV2Presentation(task,pkg);
+    if(presentation==='clean'&&pkg.srvRender&&pkg.srvRender.standard!==SRV_STUDIO_STD){
+      say('⚠ This video was built before the current SRV Studio presentation. Go back to Build and build it again (no new song is needed).','#ef4444');return;
+    }
     const R=await _srvEnglishV2Renderer();
     const moodKey=srvStudioV2MoodKeyClient(task.mood||task.mode);
+    const vaTasks=await _srvEnglishV2ActiveVaTasks(task);
     // E3: a CEO-authorized pilot task (app_settings.srv_studio_v2_pilot) uploads with its normal title through the
     // server-enforced pilot action — private, never scheduled, no slot, still isTest. Any refusal stops here; there
     // is no fallback to an ordinary upload.
@@ -16451,7 +16512,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
     let meta,r,up;
     if(production){
       pkg.isTest=true;_srvEnglishV2ReleaseSlot(pkg); // never takes a publishing slot; never scheduled
-      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
+      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null,presentation});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
       say('Uploading the '+(kind==='long'?'Long':'Short')+' video to SRV Studio (private, not scheduled)…');
       r=await _publishAuthedFetch('/api/ops?action=srv_studio_v2_production_upload',{taskUid:_srvEnglishTaskUid(task),kind,pkgId:pkg.id,videoUrl,title:meta.title,description:meta.description,tags:meta.tags}); // VA or CEO session
       up=await r.json().catch(function(){return {};});
@@ -16462,7 +16523,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
       }
     }else if(va){
       pkg.isTest=true;_srvEnglishV2ReleaseSlot(pkg);
-      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
+      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null,presentation});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
       say('Uploading the '+kind.toUpperCase()+' video to SRV Studio under the VA allowance (private, not scheduled)…');
       r=await _publishAuthedFetch('/api/ops?action=srv_studio_v2_va_upload',{taskUid:_srvEnglishTaskUid(task),kind,pkgId:pkg.id,videoUrl,title:meta.title,description:meta.description,tags:meta.tags}); // VA or CEO session
       up=await r.json().catch(function(){return {};});
@@ -16474,7 +16535,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
     }else if(pilot){
       if(pilot.kind!==kind){say('⚠ This task is authorized for the '+pilot.kind.toUpperCase()+' pilot but is a '+kind.toUpperCase()+' task — publish refused.','#ef4444');return;}
       pkg.isTest=true;_srvEnglishV2ReleaseSlot(pkg);
-      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
+      meta=R.srv2YouTubeMetadata(kind,pkg,{test:false,moodKey,publishAt:null,presentation});meta.publishAt=null;meta.privacyStatus='private';meta.containsSyntheticMedia=true;
       say('Uploading the '+kind.toUpperCase()+' pilot video to SRV Studio (private, not scheduled)…');
       r=await _ceoAuthedFetch('/api/ops?action=srv_studio_v2_pilot_upload',{taskUid:pilot.uid,kind,pkgId:pkg.id,videoUrl,title:meta.title,description:meta.description,tags:meta.tags}); // E4: CEO session required
       up=await r.json().catch(function(){return {};});
@@ -16484,7 +16545,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
         say('Pilot upload refused — '+_srvEnglishV2PilotReason((up&&up.error)||('HTTP '+r.status))+((up&&up.detail)?' ('+up.detail+')':''),'#ef4444');return;
       }
     }else{
-      meta=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey,publishAt:pkg.publishAt||null});
+      meta=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey,publishAt:pkg.publishAt||null,presentation});
       say('Uploading '+kind.toUpperCase()+' to YouTube…');
       r=await _publishFetch('/api/ops?action=youtube_upload_video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({videoUrl,engine:'SRV English'},meta))});
       up=await r.json().catch(function(){return {};});
@@ -16498,7 +16559,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
     if(production){ // 030: playlist result (API-verified by the server) and the planned — not automatic — public release
       pkg.srvPlaylist=up.playlist||null;
       // 031: the server assigns the slot in the ledger (no duplicates); the local plan is only a fallback for display.
-      pkg.srvSchedulePlan=up.plannedRelease?Object.assign({},up.plannedRelease,{label:_srvEnglishV2PlanLabel(up.plannedRelease),source:'server'}):_srvEnglishV2SchedulePlan(kind,Date.now(),_srvEnglishV2TakenSlots(kind,pkg.id),kind==='short'?_srvEnglishV2LongReleaseMs(pkg):null);
+      pkg.srvSchedulePlan=taskTest?null:up.plannedRelease?Object.assign({},up.plannedRelease,{label:_srvEnglishV2PlanLabel(up.plannedRelease),source:'server'}):_srvEnglishV2SchedulePlan(kind,Date.now(),_srvEnglishV2TakenSlots(kind,pkg.id),kind==='short'?_srvEnglishV2LongReleaseMs(pkg):null);
     }
     if(va)pkg.srvVa={youtubeVideoId:vid,uploadedAt:up.uploadedAt||new Date().toISOString(),channelId:up.channelId||null,entryId:up.entryId||null,title:meta.title,kind};
     let thumb=null;
@@ -16508,7 +16569,9 @@ async function _srvEnglishV2Publish(pkgId,taskId){
       const tr=await _publishFetch('/api/ops?action=set_yt_thumbnail',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoId:vid,engine:'SRV Studio',thumbUrl:pkg._srvThumbUrl})});
       thumb=await tr.json().catch(function(){return {ok:false,error:'HTTP '+tr.status};});
     }
-    pkg.srvPublish={kind,at:new Date().toISOString(),test,pilot:!!pilot,va:!!va,production:!!production,videoId:vid,channelId:up.channelId||null,uploadedAt:up.uploadedAt||null,dryRun:!!up.dryRun,title:meta.title,privacyStatus:meta.privacyStatus,publishAt:meta.publishAt,containsSyntheticMedia:meta.containsSyntheticMedia,thumbnail:thumb?(thumb.ok?'set':'failed: '+(thumb.error||'unknown')):'none'};
+    pkg.srvPublish={kind,at:new Date().toISOString(),test,pilot:!!pilot,va:!!va,production:!!production,videoId:vid,channelId:up.channelId||null,uploadedAt:up.uploadedAt||null,dryRun:!!up.dryRun,title:meta.title,description:meta.description,tags:meta.tags,categoryId:meta.categoryId,madeForKids:false,standard:presentation==='clean'?SRV_STUDIO_STD:'legacy',verification:up.verification||null,playlist:up.playlist||null,vaTasks,privacyStatus:meta.privacyStatus,publishAt:meta.publishAt,containsSyntheticMedia:meta.containsSyntheticMedia,thumbnail:thumb?(thumb.ok?'set':'failed: '+(thumb.error||'unknown')):'none'};
+    if(!up.dryRun){pkg.youtubeVideoId=vid;pkg.youtube_video_id=vid;} // the packages.youtube_video_id record
+    pkg.hashtags=R.srvStudioHashtagsIn(meta.description).join(' ')||pkg.hashtags;
     if(typeof saveAppState==='function')saveAppState();
     if(typeof savePackageToSupabase==='function')await _srvSavePackageQueued(pkg);
     _srvEnglishV2SetStage(taskId,'done');
@@ -16518,6 +16581,14 @@ async function _srvEnglishV2Publish(pkgId,taskId){
   }catch(e){
     say('Publish error: '+((e&&e.message)||e),'#ef4444');
   }
+}
+async function _srvEnglishV2ActiveVaTasks(task){
+  if(task&&task.experiment)return [];
+  try{
+    const r=await fetch('/api/ops?action=creative_brief_active&business=srv_studio');const d=await r.json();
+    if(!r.ok||d.ok!==true||!Array.isArray(d.briefs))return null; // null = could not be read (never "none")
+    return d.briefs.filter(function(b){return b.scope!=='task'||(b.task_ids||[]).indexOf(String(task.id))>=0;}).map(function(b){return {briefId:b.brief_id,version:b.version};});
+  }catch(_){return null;}
 }
 // E3 — pilot authorization for this task, read fresh from app_settings.srv_studio_v2_pilot (the server re-checks
 // everything; this only picks the path). Returns {uid, kind, expires} or null.
@@ -16550,6 +16621,7 @@ async function _srvEnglishV2ProductionConfig(){
     if(!c||c.enabled!==true)return null;
     // 029: {"formats":["long","short"]} also authorizes promotional Shorts; the 028 form {"format":"long"} is Long only.
     const formats=Array.isArray(c.formats)?['long','short'].filter(f=>c.formats.includes(f)):(c.format==='long'?['long']:[]);
+    SRV_STUDIO_LONG_ONLY=!formats.includes('short');
     return formats.includes('long')?{dailyCap:c.dailyCap,formats}:null;
   }catch(_){return null;}
 }
@@ -16645,6 +16717,7 @@ function _srvEnglishV2PlanPreviewHtml(task,pkg,kind){
     _srv2Row('Playlist',pl?escHTML(pl.title)+' · '+pl.id:'—')+
     _srv2Row('Planned public release',plan?escHTML(_srvEnglishV2PlanLabel(plan)):'—')+
     _srv2Row('Date / time / timezone',plan?escHTML(plan.localDate+' '+plan.localTime+' '+plan.tz):'—')+
+    (_srvEnglishIsTestTask(task)?_srv2Row('Test task','no playlist · no release slot · stays private'):'')+
     (kind==='short'?_srv2Row('Related Long',so?escHTML((so.longTitle||'')+(so.longYoutubeVideoId?' · '+so.longYoutubeVideoId:' · not uploaded yet')):'—'):_srv2Row('End screen','VA step after upload → playlist "'+escHTML(SRV2_PLAYLISTS.long.title)+'"'))+
     `<div style="margin-top:6px;color:var(--dim);font-family:inherit;line-height:1.5">The upload stays <b>PRIVATE</b>. At the planned time (CEO-approved schedule: Long Friday 7:00 AM, Short Sunday 6:00 PM Eastern) the VA makes it public in YouTube Studio — automatic public release is not switched on.</div></div>`;
 }
@@ -16655,7 +16728,9 @@ function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){
   const P=escHTML(String(pkg.id)),T=escHTML(String(taskId)),V=escHTML(String(vid));
   const pl=SRV2_PLAYLISTS[kind],pr=pkg.srvPlaylist||null,sync=pkg.srvPlaylistSync||null,va=pkg.srvVaSteps||{};
   const plOk=pr&&(pr.status==='added'||pr.status==='already');
-  const plText=plOk?'✓ in "'+escHTML(pr.playlistTitle||pl.title)+'" (verified via YouTube API)':pr?'⚠ not added — '+escHTML(_srvEnglishV2PlaylistReason(pr.error)):'not checked yet';
+  const ver=pkg.srvPublish&&pkg.srvPublish.verification;
+  const verText=ver&&ver.checked?(ver.ok?'✓ title, description, tags, category, audience, AI disclosure and privacy match YouTube':'⚠ check in YouTube Studio — '+[].concat(ver.failed&&ver.failed.length?['different: '+ver.failed.join(', ')]:[],ver.unreported&&ver.unreported.length?['not reported by YouTube: '+ver.unreported.join(', ')]:[]).join('; ')):'⚠ not verified — check title, description, tags, audience, AI disclosure and privacy in YouTube Studio';
+  const plText=pr&&pr.status==='skipped'?'not added — test video':plOk?'✓ in "'+escHTML(pr.playlistTitle||pl.title)+'" (verified via YouTube API)':pr?'⚠ not added — '+escHTML(_srvEnglishV2PlaylistReason(pr.error)):'not checked yet';
   const plan=pkg.srvSchedulePlan;
   const btn=function(label,on,col){return `<button onclick="${on}" style="padding:6px 10px;background:transparent;border:1px solid ${col||'rgba(201,168,76,0.45)'};border-radius:7px;color:${col||'#c9a84c'};font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif">${label}</button>`;};
   const link=function(label,href){return `<a href="${escHTML(href)}" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid rgba(239,68,68,0.35);border-radius:7px;color:#ef4444;font-size:11px;font-weight:700;text-decoration:none">${label}</a>`;};
@@ -16677,6 +16752,7 @@ function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){
   }
   return `<div id="srv2check_${P}" style="margin-bottom:16px;padding:12px;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.25);border-radius:10px;font-size:11px;font-family:'JetBrains Mono',monospace">
     <div style="font-size:9px;font-weight:800;color:#c9a84c;letter-spacing:1.5px;margin-bottom:8px">PUBLISHING CHECKLIST · ${kind.toUpperCase()}</div>
+    ${_srv2Row('Settings on YouTube',escHTML(verText),ver&&ver.ok?'#22c55e':'#fbbf24')}
     ${_srv2Row('Playlist',plText,plOk?'#22c55e':pr?'#fbbf24':null)}
     ${_srv2Row('Planned public release',plan?escHTML(_srvEnglishV2PlanLabel(plan))+' ('+escHTML(plan.status||'approved')+')':'—')}
     ${_srvEnglishV2PublicStepHtml(pkg,T,P,vid,plan,sync,va)}
@@ -16819,7 +16895,7 @@ async function _srvEnglishV2FillMeta(taskId,pkgId){
     const route=await _srvEnglishV2PublishRoute(task,kind,pkg);
     const pilot=route.pilot, va=route.va, production=route.production, clean=!!(pilot||va||production);
     const test=!clean&&(_getEngineState('SRV English')==='test'||_srvEnglishV2IsTestPublish(taskId,pkg));
-    const m=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey:srvStudioV2MoodKeyClient(task&&(task.mood||task.mode)),publishAt:clean?null:(pkg&&pkg.publishAt||null)});
+    const m=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey:srvStudioV2MoodKeyClient(task&&(task.mood||task.mode)),publishAt:clean?null:(pkg&&pkg.publishAt||null),presentation:_srvEnglishV2Presentation(task,pkg)});
     if(clean)m.publishAt=null;
     const head=route.blocked?'⚠ PUBLISH NOT AVAILABLE — '+route.blocked+'\n\n':production?'SRV STUDIO PRODUCTION UPLOAD ('+kind.toUpperCase()+') — normal title, PRIVATE, not scheduled, SRV Studio channel\n'+(kind==='short'&&pkg&&pkg.srvShortOf?'Promotional Short of the Long "'+pkg.srvShortOf.longTitle+'" ('+pkg.srvShortOf.durationSec+' s from '+_srvEnglishV2FmtSec(pkg.srvShortOf.startSec)+')\n':''):va?'VA UPLOAD ('+kind.toUpperCase()+', allowance until '+va.expires+') — normal title, private, not scheduled\n':'';
     const cs=_srvEnglishV2CaptionState(task,pkg);
@@ -17059,7 +17135,7 @@ function _srvEnglishV2PromoGenerateHtml(task,taskId){
         <button onclick="_srvEnglishV2PromoPreview('${T}')" id="srv2promo_play_${T}" style="padding:8px 12px;background:rgba(139,92,246,0.10);border:1px solid rgba(139,92,246,0.35);border-radius:8px;color:#a78bfa;font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif;margin-bottom:12px">▶ Preview this section</button>`:''}
         <div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">The Short reuses the Long's song: same title, same audio, same lyrics — nothing new is generated. It renders 1080×1920 with the cover image you choose next.</div>
         <div id="srv2promo_st_${T}" style="font-size:11px;margin-bottom:8px;font-family:'JetBrains Mono',monospace"></div>
-        <button onclick="_srvEnglishV2CreatePromoShort('${T}')" ${SRV_STUDIO_LONG_ONLY?'disabled title="SRV Studio is Long-only"':''} style="width:100%;padding:13px;background:rgba(201,168,76,0.15);border:1px solid rgba(201,168,76,0.45);border-radius:10px;color:#c9a84c;font-weight:800;font-size:13px;cursor:pointer;font-family:'Syne',sans-serif">✦ Create Short from this Long</button>`;
+        <button onclick="_srvEnglishV2CreatePromoShort('${T}')" ${SRV_STUDIO_LONG_ONLY?'disabled title="Shorts are not switched on yet"':''} style="width:100%;padding:13px;background:rgba(201,168,76,0.15);border:1px solid rgba(201,168,76,0.45);border-radius:10px;color:#c9a84c;font-weight:800;font-size:13px;cursor:pointer;font-family:'Syne',sans-serif">✦ Create Short from this Long</button>`;
   return `
       <div style="padding:14px;background:rgba(201,168,76,0.05);border:1px solid rgba(201,168,76,0.2);border-radius:10px">
         <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:6px">SRV Studio — Female Emotional Deep House — Short</div>
@@ -17093,7 +17169,8 @@ function _srvEnglishV2PromoPreview(taskId){
 async function _srvEnglishV2CreatePromoShort(taskId){
   const st=document.getElementById('srv2promo_st_'+taskId);
   const say=function(t,c){if(st){st.textContent=t;st.style.color=c||'var(--dim)';}};
-  if(SRV_STUDIO_LONG_ONLY){say('SRV Studio is Long-only (CEO policy): new Shorts are not produced.','#f59e0b');return false;}
+  await _srvEnglishV2ProductionConfig();
+  if(SRV_STUDIO_LONG_ONLY){say('Shorts are not switched on yet in the SRV Studio production configuration.','#f59e0b');return false;}
   const task=_srvEnglishTaskById(taskId);
   if(!task||!_srvEnglishV2IsPromoTask(task)){say('⚠ This task is not a SRV Studio Short.','#ef4444');return false;}
   if(_srvEnglishV2PkgForTask(task)){say('⚠ This Short already has its package.','#ef4444');return false;}
@@ -17120,8 +17197,10 @@ async function _srvEnglishV2CreatePromoShort(taskId){
   // Same cover image as the Long by default (the VA can choose any approved image at Review).
   const la=L.srvAvatar&&srv2AvatarById(L.srvAvatar.id);
   if(la&&_srvEnglishV2AvatarProductionReady(la))_srvEnglishV2StampAvatar(pkg,la.id,'from-long');else _srvEnglishV2EnsureAvatar(task,pkg,null);
-  // The Long's caption describes the same song, so it starts as the Short's caption (editable at Review).
-  pkg._srvV2Meta={src:_srvEnglishV2MetaSrc(task,pkg),at:new Date().toISOString()};
+  // The Short starts with the channel's standard Short description (editable at Review).
+  const RR=await _srvEnglishV2Renderer();
+  pkg.captionYT=pkg.captionYouTube=RR.srvStudioDescription('short');pkg.hashtags=RR.srvStudioHashtagsIn(pkg.captionYT).join(' ');
+  pkg._srvV2Meta={src:_srvEnglishV2MetaSrc(task,pkg),at:new Date().toISOString(),std:SRV_STUDIO_STD};
   say('Creating the Short…','#c9a84c');
   D.packages=(D.packages||[]).concat([pkg]);
   if(typeof saveAppState==='function')saveAppState();
@@ -31070,6 +31149,7 @@ function renderFactory(){
 <script src="/finance/financeSources.js"></script><script src="/finance/finVerified.js"></script>   <!-- Finance V2 phase 3B: verified-only display rules (a figure is shown only with a known source, period and verification; otherwise "No verified data") -->   <!-- Finance V2 phase 1: source/age labels for financial figures (display only; reads Finance state, writes nothing) -->
 <script src="/contentExperiments.js"></script>
 <script src="/vaTaskCenter.js"></script>
+<script src="/vaImprovement.js"></script>
 <script src="/home2.js"></script>
 <script src="/avatar-library.js"></script>   <!-- SRV avatar library: loads the library for the CEO and the VA and applies it to the existing Generate/Build/Rebuild avatar lists (CEO order 2026-11-11) -->
 </body>

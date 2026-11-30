@@ -25,7 +25,7 @@ ok('Defaults: production = camera, atmosphere, film, music response ON; rain OFF
 ok('Defaults: SRV2_FX_STATIC is every layer off; a scene without fx is static (D4)', R.SRV2_FX_KEYS.every((k) => R.SRV2_FX_STATIC[k] === false) && JSON.stringify(R.srv2NormalizeFx(undefined)) === JSON.stringify(R.SRV2_FX_STATIC));
 ok('Defaults: the production entry srv2RenderVideo uses the defaults when no fx is given, and records fx in its stats', /opts\.fx === undefined \? SRV2_FX_DEFAULTS : opts\.fx/.test(MOD) && /logo: !!logo, fx,/.test(MOD));
 ok('App: V2 Build passes the production defaults explicitly; the render record keeps them (shown at Approve)', /fx:R\.SRV2_FX_DEFAULTS/.test(top(H, '_srvEnglishV2Build')) && /r\.fx\?row\('Motion'/.test(top(H, '_srvEnglishV2RenderHtml')));
-ok('Version: renderer version bumped to srv2-render-2', R.SRV2_RENDER_VERSION === 'srv2-render-2');
+ok('Version: renderer version is srv2-render-3', R.SRV2_RENDER_VERSION === 'srv2-render-3');
 
 // ── 2. Camera geometry: never an edge, never distorted, never a jump ──
 {

@@ -21,7 +21,7 @@ check('policy: only the SRV English / srv_english engine is covered', P.isStudio
 
 /* api/generate.js */
 set(LONG_ONLY);
-{ const o = await G(SH); check('generate: a new SRV Studio Short is refused with 409 production_long_only, a plain-language message, ZERO model calls and ZERO writes', o.r.code === 409 && o.r.body.error === 'production_long_only' && /Long-only/.test(o.r.body.message) && o.n === 0 && o.w === 0, [o.r.code, o.r.body, o.n]); }
+{ const o = await G(SH); check('generate: a new SRV Studio Short is refused with 409 production_long_only, a plain-language message, ZERO model calls and ZERO writes', o.r.code === 409 && o.r.body.error === 'production_long_only' && /not switched on/.test(o.r.body.message) && o.n === 0 && o.w === 0, [o.r.code, o.r.body, o.n]); }
 { const o = await G({ ...SH, contentFormat: undefined, contentType: 'Short Video' }); check('generate: a Short identified only by its content type is refused too', o.r.code === 409 && o.n === 0); }
 { const o = await G(LG); check('generate: an SRV Studio Long is unchanged (reaches the model)', o.r.code !== 409 && o.n >= 1, [o.r.code, o.n]); }
 { const o = await G({ ...LG, contentType: 'Short' }); check('generate: an explicit Long format is never blocked because the free text says Short', o.r.code !== 409 && o.n >= 1); }
@@ -40,6 +40,6 @@ set(LONG_ONLY);
 { const src = fs.readFileSync(repo + '/lib/srvStudioPolicy.mjs', 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n'); check('preservation: the policy library only reads one configuration row (no package, video or schedule access)', !/packages|youtube_videos|sbPatch|sbInsert|method: 'POST'|method: 'DELETE'|method: 'PATCH'/.test(src)); }
 /* client */
 { const html = fs.readFileSync(repo + '/public/index.html', 'utf8');
-  check('client: the policy constant exists and the Studio "create Short" action refuses and explains', /const SRV_STUDIO_LONG_ONLY=true/.test(html) && /async function _srvEnglishV2CreatePromoShort\(taskId\)\{[\s\S]{0,400}SRV_STUDIO_LONG_ONLY\)\{say\('SRV Studio is Long-only/.test(html));
+  check('client: the policy constant exists and the Studio "create Short" action refuses and explains', /let SRV_STUDIO_LONG_ONLY=true/.test(html) && /SRV_STUDIO_LONG_ONLY=!formats\.includes\('short'\)/.test(html) && /async function _srvEnglishV2CreatePromoShort\(taskId\)\{[\s\S]{0,500}await _srvEnglishV2ProductionConfig\(\);\s*if\(SRV_STUDIO_LONG_ONLY\)\{say\('Shorts are not switched on/.test(html));
   check('client: the "create Short" button is disabled for Studio and the generation error shows the server\'s plain-language message', /_srvEnglishV2CreatePromoShort\('\$\{T\}'\)" \$\{SRV_STUDIO_LONG_ONLY\?'disabled/.test(html) && /throw new Error\(data\.message\|\|data\.error\|\|'Generation failed'\)/.test(html)); }
 console.log = log; cleanup(); done();

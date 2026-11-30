@@ -58,7 +58,7 @@ export async function renderMix({ tracks, analysis, tl, avatar, monthLabel, vide
   const [fontsOk, img] = await Promise.all([R.srv2LoadFonts(), R.srv2LoadImage(avatar.src)]);
   const duration = tl.totalSec; const prepared = R.srv2PrepareSource(img, avatar.crop);
   // CEO correction 2026-11-17: no "Monthly Mix" words anywhere in the video (the scene has NO title — only the SRV STUDIO wordmark and the NOW PLAYING song line), and a subtle snowfall layer (R.SRV2_FX_SNOWFALL) over the artist's photograph.
-  const scene = R.srv2CreateScene({ kind: 'long', img, avatar, title: '', hook: '', timeline: R.srv2LongTimeline({ duration, chorusStart: null, hook: '', seed: avatar.id + '|mix|' + monthLabel }), logo: null, prepared, fx: R.srv2NormalizeFx(fx === undefined ? R.SRV2_FX_SNOWFALL : fx) });
+  const scene = R.srv2CreateScene({ kind: 'long', clean: true, img, avatar, title: '', hook: '', timeline: R.srv2LongTimeline({ duration, chorusStart: null, hook: '', seed: avatar.id + '|mix|' + monthLabel }), logo: null, prepared, fx: R.srv2NormalizeFx(fx === undefined ? R.SRV2_FX_SNOWFALL : fx) });
   canvas.width = cfg.width; canvas.height = cfg.height; const ctx = canvas.getContext('2d', { alpha: false });
   // audio graph: segment sources → bus → (recorder, analyser)
   const actx = new AudioContext({ sampleRate: SR }); const bus = actx.createGain(); const an = actx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.6;

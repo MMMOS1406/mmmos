@@ -61,7 +61,7 @@ check('Long-only: retention is insufficient evidence (no Long video has 100+ vie
 check('Long-only: audience is insufficient evidence (7 net subscribers) and says Shorts-feed and Long viewers are not split', SK('audience').status === 'insufficient_evidence' && SK('audience').confirmed.some((x) => /not split by format/.test(x)));
 const allText = JSON.stringify(SD.categories.map((c) => [c.experiment, c.hypothesis])) + JSON.stringify(SD.next_test);
 check('Long-only: no experiment or hypothesis recommends producing, posting or resuming Shorts', !/\b(produc|post|resum|upload|publish|make|film)\w*\b[^."]*\bShorts?\b/i.test(allText.replace(/historical Shorts|earlier Shorts/gi, '')), allText.slice(0, 120));
-check('Long-only: policy statement present and forbids resuming Shorts', /Long only/.test(SD.policy) && /resuming Shorts/.test(SD.policy));
+check('SRV Studio policy statement: three formats, each judged on its own, creative changes need CEO approval', /Shorts, Long songs and Mixes/.test(SD.policy) && /CEO approval/.test(SD.policy));
 check('Long-only: what-is-wrong names the specific finding, not generic advice', /Long videos are getting little exposure/.test(SD.what_is_wrong) && /about \d+ views each/.test(SD.what_is_wrong), SD.what_is_wrong);
 // 4 isolation + purity
 const A = buildHomeCard({ business: 'silk_road_voices', name: 'A', dash: base({ channel_id: 'UC_A', retention: { curves: [curve('AAA', 0.3)] } }), rows: [], videoRows: [vr('AAA', 100, 60, 28)], catalog: [{ ...cat('AAA', 5), title: 'ALPHA ONLY' }], counters: { subscribers: 1, history: [] }, nowMs: NOW });
