@@ -17,7 +17,10 @@
 // Painters are plain canvas-2D code, so they run in the browser and in Node (@napi-rs/canvas) for tests
 // and report samples. Browser-only parts (fonts, image loading, recording) are guarded.
 
-export const SRV2_RENDER_VERSION = 'srv2-render-2';
+import { SRV_STUDIO_STANDARD, srvStudioTitle, srvStudioFinalDescription, srvStudioDescription, srvStudioHashtags, srvStudioHashtagsIn, srvStudioSongName, srvStudioPresentation } from './lib/srvStudioStandard.mjs';
+export { SRV_STUDIO_STANDARD, srvStudioTitle, srvStudioFinalDescription, srvStudioDescription, srvStudioHashtags, srvStudioHashtagsIn, srvStudioSongName, srvStudioPresentation };
+
+export const SRV2_RENDER_VERSION = 'srv2-render-3';
 
 // ═══ Cinematic motion layers (Checkpoint D5, order SRV-STUDIO-V2-010) ═══════
 // Each layer is an add-on over the D2/D4 presentation; with every layer off a frame is pixel-identical to
@@ -168,13 +171,20 @@ export function srv2Description(kind, pkg, { moodKey = 'emotional' } = {}) {
   parts.push(srv2Hashtags(kind, moodKey).join(' '));
   return parts.join('\n\n').replace(/[<>]/g, '').slice(0, 5000);
 }
+// The description the current standard publishes: the permanent channel text, or the text an authorized editor saved by hand.
+export function srv2StandardDescription(kind, pkg) {
+  const manual = !!(pkg && pkg._srvV2Meta && pkg._srvV2Meta.manual && pkg._srvV2Meta.manual.captionYT);
+  return srvStudioFinalDescription(kind, manual ? pkg.captionYT : '');
+}
 // The exact body the V2 publish step sends to youtube_upload_video (also shown at Approve as the dry run).
-export function srv2YouTubeMetadata(kind, pkg, { test = false, moodKey, publishAt = null } = {}) {
+export function srv2YouTubeMetadata(kind, pkg, { test = false, moodKey, publishAt = null, presentation = 'clean' } = {}) {
   const mk = moodKey || srv2MoodKey(pkg && (pkg.mood || pkg.mode));
+  const legacy = presentation === 'legacy';
+  const name = legacy ? (pkg && pkg.title) : srvStudioSongName(pkg && pkg.title);
   return {
-    title: srv2YouTubeTitle(kind, pkg && pkg.title, { test }),
-    description: srv2Description(kind, pkg, { moodKey: mk }),
-    tags: srv2Tags(kind, mk, pkg && pkg.title),
+    title: legacy ? srv2YouTubeTitle(kind, pkg && pkg.title, { test }) : srvStudioTitle(kind, srv2CleanTitle(pkg && pkg.title), { test }),
+    description: legacy ? srv2Description(kind, pkg, { moodKey: mk }) : srv2StandardDescription(kind, pkg),
+    tags: srv2Tags(kind, mk, name),
     categoryId: '10',
     privacyStatus: 'private',
     madeForKids: false,
@@ -420,6 +430,7 @@ export function srv2CreateScene(opts) {
     title: srv2CleanTitle(opts.title), hook: opts.hook || '', timeline: opts.timeline,
     vignette: makeVignette(W, H, kind === 'short' ? 0.5 : 0.55), grain: makeGrain(4, 256, 'grain-' + kind),
     textSide: focus.fx >= 0.5 ? 'left' : 'right',
+    clean: opts.clean === true,   // current standard: no title card, caption, wordmark, subscribe line or end card on a Long or a compilation
     stats: { maxUpscale: 0 },
     fx: srv2NormalizeFx(opts.fx), state: { lvSlow: 0 }, cam: { zoom: 1, mx: 0, my: 0 }, seed: seedOf((avatar.id || '') + '|' + (opts.title || '')),
   };
@@ -459,8 +470,8 @@ function drawLong(ctx, s, t, level, frame) {
   const titleA = Math.min(fade(t, 1.2, 2.6), 1 - fade(t, 6.6, tl.titleEnd));
   const outroA = fade(t, tl.outroStart + 1, tl.outroStart + 2.6);
   const cardA = Math.max(titleA, outroA);
-  if (cardA > 0 && s.title) drawTitleCard(ctx, s, cardA, t < tl.titleEnd ? (1 - fade(t, 1.2, 2.6)) * 24 : 0);
-  if (outroA > 0) {
+  if (!s.clean && cardA > 0 && s.title) drawTitleCard(ctx, s, cardA, t < tl.titleEnd ? (1 - fade(t, 1.2, 2.6)) * 24 : 0);
+  if (!s.clean && outroA > 0) {
     ctx.save(); ctx.globalAlpha = fade(t, tl.outroStart + 2.5, tl.outroStart + 3.8);
     ctx.fillStyle = 'rgba(240,240,240,0.82)'; ctx.font = `500 ${Math.round(H * 0.026)}px ${SRV2_FONTS.sans}`;
     ctx.textAlign = s.textSide === 'left' ? 'left' : 'right';
@@ -468,13 +479,13 @@ function drawLong(ctx, s, t, level, frame) {
   }
   // quiet lower third between the cards
   const lowA = 0.6 * Math.min(fade(t, tl.titleEnd + 1, tl.titleEnd + 2.5), 1 - fade(t, tl.outroStart - 0.5, tl.outroStart + 1));
-  if (lowA > 0) {
+  if (!s.clean && lowA > 0) {
     ctx.save(); ctx.globalAlpha = lowA; ctx.textAlign = 'left'; ctx.fillStyle = SRV2_BRAND.ink;
     if (s.title) { ctx.font = `600 ${Math.round(H * 0.026)}px ${SRV2_FONTS.display}`; ctx.fillText(s.title, W * 0.045, H * 0.915); }
     ctx.restore(); drawBrand(ctx, s, W * 0.045, s.title ? H * 0.952 : H * 0.93, Math.round(H * 0.014), 'left', lowA);
   }
   // hook at the chorus
-  for (const hk of tl.hooks) {
+  for (const hk of (s.clean ? [] : tl.hooks)) {
     const a = win(t, hk.start, hk.end, 0.8, 0.8); if (a <= 0) continue;
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.fillStyle = SRV2_BRAND.ink;
     const fs = Math.round(H * 0.052); ctx.font = `italic 500 ${fs}px ${SRV2_FONTS.display}`;
@@ -708,10 +719,12 @@ export function srv2ShortTextBoxes() {
 // CEO correction 2026-11-16 (Phase 4): a NEW SRV Studio thumbnail is clean, cinematic female-artist photography — NO song title, no genre line, no lyric text.
 // The face sits on a third of the frame (face-aware crop), the photograph keeps the approved library grade, and only a small "SRV STUDIO" wordmark sits low in the opposite corner
 // (set `wordmark: false` to drop even that). Source is downscaled (never enlarged) at 1280x720. Existing published thumbnails are never re-generated by this change.
-export function srv2PaintThumbnail(ctx, prepared, avatar, { W = 1280, H = 720, logo = null, wordmark = true } = {}) {
+export function srv2PaintThumbnail(ctx, prepared, avatar, { W = 1280, H = 720, logo = null, wordmark = true, close = false } = {}) {
   const focus = (avatar && avatar.focus) || { fx: 0.5, fy: 0.4 };
   const faceRight = focus.fx >= 0.5;                                      // face right of centre → negative space (and the wordmark) on the left
-  const z = 1.18; const base = Math.max(W / prepared.w, H / prepared.h); const k = base * z;
+  const base = Math.max(W / prepared.w, H / prepared.h);
+  const z = close ? Math.max(1.18, Math.min(1.3, 1 / base)) : 1.18;   // closer crop for small sizes, as far as the source allows without enlarging
+  const k = base * z;
   const sw = W / k, sh = H / k; const target = faceRight ? 0.64 : 0.36;
   const sx = clamp(focus.fx * prepared.w - target * sw, 0, prepared.w - sw);
   const sy = clamp((focus.fy + 0.08) * prepared.h - sh * 0.42, 0, prepared.h - sh);
@@ -851,7 +864,8 @@ export async function srv2RenderVideo(opts) {
   say('Preparing the black-and-white grade…', 0);
   const prepared = srv2PrepareSource(img, opts.avatar && opts.avatar.crop);
   const fx = srv2NormalizeFx(opts.fx === undefined ? SRV2_FX_DEFAULTS : opts.fx); // production entry: D5 motion on by default
-  const scene = srv2CreateScene({ kind, img, avatar: opts.avatar, title: opts.title, hook: '', timeline, logo, reactive: opts.reactive, prepared, fx });
+  const clean = opts.presentation !== 'legacy';
+  const scene = srv2CreateScene({ kind, img, avatar: opts.avatar, title: opts.title, hook: '', timeline, logo, reactive: opts.reactive, prepared, fx, clean });
 
   const canvas = opts.canvas || mk(cfg.W, cfg.H); canvas.width = cfg.W; canvas.height = cfg.H;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -859,7 +873,11 @@ export async function srv2RenderVideo(opts) {
 
   // thumbnail now (independent of the recording)
   const th = SRV2_RENDER_CONFIG.thumb; const tc = mk(th.W, th.H);
-  const thumbInfo = srv2PaintThumbnail(tc.getContext('2d'), prepared, opts.avatar, { title: opts.title, W: th.W, H: th.H, logo });
+  // The thumbnail may use a different approved image than the video (opts.thumbAvatar), chosen for this song.
+  const thumbAvatar = opts.thumbAvatar && opts.thumbAvatar.id !== (opts.avatar && opts.avatar.id) ? opts.thumbAvatar : null;
+  if (thumbAvatar && !srv2AvatarProductionReady(thumbAvatar)) throw new Error('Only a final-master image can be used for the thumbnail');
+  const thumbPrepared = thumbAvatar ? srv2PrepareSource(await srv2LoadImage(thumbAvatar.src), thumbAvatar.crop) : prepared;
+  const thumbInfo = Object.assign(srv2PaintThumbnail(tc.getContext('2d'), thumbPrepared, thumbAvatar || opts.avatar, { W: th.W, H: th.H, logo, wordmark: !clean, close: clean }), { avatarId: (thumbAvatar || opts.avatar || {}).id || null });
   const thumbBlob = await canvasToBlob(tc, th.type, th.quality);
 
   // captureStream(0) + requestFrame(): every painted frame becomes exactly one video frame (captureStream(fps)
@@ -911,7 +929,7 @@ export async function srv2RenderVideo(opts) {
     captureMode: vtrack ? 'requestFrame' : 'captureStream(fps)', frames: m, hiddenDuringRender: hidden > 0, fontsLoaded: !!fontsOk, maxSourceUpscale: +scene.stats.maxUpscale.toFixed(2),
     analysis, hooks: timeline.hooks || [], lyricLines: (timeline.lines || []).length,
     lyrics: verified.length ? 'verified-sync' : 'off (no verified lyric timing)',
-    avatarId: opts.avatar && opts.avatar.id, logo: !!logo, fx,
+    avatarId: opts.avatar && opts.avatar.id, logo: !!logo, fx, standard: clean ? SRV_STUDIO_STANDARD : 'legacy',
     thumb: Object.assign({ width: th.W, height: th.H, type: th.type, bytes: thumbBlob ? thumbBlob.size : 0 }, thumbInfo),
   };
   return { blob, mime, ext: info.ext, stats, thumbBlob };

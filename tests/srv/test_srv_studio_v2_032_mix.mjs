@@ -39,8 +39,8 @@ ok('a song shorter than two crossfades is refused', threw);
 
 // metadata, lineage, key
 const title = M.srv2MixTitle('2026-11', tl8), desc = M.srv2MixDescription('2026-11', tl8);
-ok('title ≤ 100 chars with month and length', title.length <= 100 && /November 2026/.test(title) && /31 Min/.test(title), title);
-ok('description: "0:00" first, every chapter line, a link to each real song, AI disclosure, hashtags', tl8.items.every((x) => desc.includes(`${x.timestamp} ${x.title}`)) && desc.includes('0:00 ') && five.every((x) => desc.includes('https://youtu.be/' + x.youtubeVideoId)) && desc.includes(M.SRV2_MIX_AI_DISCLOSURE) && /#DeepHouseMix/.test(desc));
+ok('title: the Mix template with the month, ≤ 100 chars', title === 'November 2026 Mix — Emotional Deep House Mix | Night Drive' && title.length <= 100, title);
+ok('description: "0:00" first, every chapter line, a link to each real song, AI disclosure, hashtags', tl8.items.every((x) => desc.includes(`${x.timestamp} ${x.title}`)) && desc.includes('0:00 ') && five.every((x) => desc.includes('https://youtu.be/' + x.youtubeVideoId)) && desc.includes(M.SRV2_MIX_AI_DISCLOSURE) && /#deephousemix/.test(desc) && /#srvstudio/.test(desc));
 ok('tags stay under YouTube\'s 500-character limit and include each song title that fits', M.srv2MixTags(tl8).join(',').length <= 500 && M.srv2MixTags(tl8).includes('Passenger Seat Witness'));
 const lin = M.srv2MixLineage(tl8, el);
 ok('lineage keeps package, task, YouTube id, audio source, position for every song', lin.length === 8 && lin.every((l, i) => l.pkgId === tl8.items[i].pkgId && l.taskUid && l.youtubeVideoId && l.source && l.order === i + 1));

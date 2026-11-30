@@ -676,7 +676,7 @@
     var msg = H.msg && H.msgBiz === key ? '<div class="h2f-msg" role="status">' + esc(H.msg) + '</div>' : '';
     return card({ pill: pill, body: '<div class="h2f-k">' + tiles + '</div><div class="h2f-per">Last 28 days</div>' +
       '<div class="h2f-s">What is working</div>' + li(v.working, 'ok') + '<div class="h2f-s">What is not working</div>' + li(v.not_working, 'bad') +
-      '<div class="h2f-s">Content strategy</div>' + strat + '<div class="h2f-s">What needs to change</div>' + chg + dec + msg +
+      '<div class="h2f-s">Content strategy</div>' + strat + '<div class="h2f-s">What needs to change</div>' + chg + dec + msg + (window.MMMImprove ? (window.MMMImprove.setRepaint(repaint), window.MMMImprove.block(key, v)) : '') +
       '<div class="h2f-f' + (fr.stale ? ' stale' : '') + '"><span>' + fresh + '</span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(engine) + ':analytics">Detailed analytics →</a></div>' });
   }
   function decide(t) {

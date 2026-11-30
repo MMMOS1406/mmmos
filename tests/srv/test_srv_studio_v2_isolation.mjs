@@ -72,7 +72,7 @@ function makeEnv({ saveOk = true, engineState = {} } = {}) {
 const T0 = Date.UTC(2026, 9, 1);
 // 026: SRV Studio is Female · Emotional · Long only — fixtures are Long tasks.
 const task = (id, extra = {}) => ({ id, engine: 'SRV English', name: 'SRV English — Female — Emotional · Long', status: 'assigned', contentType: 'Long', contentFormat: 'long', isLong: true, mood: 'Female — Emotional', createdAt: T0 + id * 1000, ...extra });
-const pkgOf = (id, t, extra = {}) => ({ id, taskId: t.id, engine: 'SRV English', srvTaskUid: 'srve_' + t.createdAt + '_' + t.id, generatedAt: new Date(T0 + 86400000).toISOString(), title: 'Stay Tonight', lyrics: '[Chorus]\nhold me now\nnight drive', shortLyrics: 'hold me now', sunoPrompt: 'p', shortSunoPrompt: 'sp', mood: 'Female — Romantic', srvAvatar: { id: 'srv2-fm-03', assignedAt: new Date(T0).toISOString(), by: 'rotation' }, ...extra });
+const pkgOf = (id, t, extra = {}) => ({ id, taskId: t.id, engine: 'SRV English', srvTaskUid: 'srve_' + t.createdAt + '_' + t.id, generatedAt: new Date(T0 + 86400000).toISOString(), _srvV2Meta: { std: 'studio-clean-1' }, title: 'Stay Tonight', lyrics: '[Chorus]\nhold me now\nnight drive', shortLyrics: 'hold me now', sunoPrompt: 'p', shortSunoPrompt: 'sp', mood: 'Female — Romantic', srvAvatar: { id: 'srv2-fm-03', assignedAt: new Date(T0).toISOString(), by: 'rotation' }, ...extra });
 const FARSI_SLOT = 'farsi-reserved';
 const firstFreeSlot = (E) => E.run("(function(){const t=new Set(Object.keys(D._publishSlots));return _nextPublishSlotCandidates(30).find(s=>!t.has(s.iso)).iso;})()");
 
