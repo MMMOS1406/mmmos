@@ -207,7 +207,7 @@ function rworld(job, o = {}) {
   };
   const vid = (n) => `${SB}/storage/v1/object/public/srv-assets/pkg_${n}/v.mp4`;
   const basePk = {
-    pkg_401: { id: 'pkg_401', engine: 'SRV English', srvTaskUid: U(401), title: TITLE, _srvLongVideoUrl: vid(401), _srvAudioUrl: `${SB}/storage/v1/object/public/srv-assets/pkg_401/a.mp3` },
+    pkg_401: { id: 'pkg_401', engine: 'SRV English', srvTaskUid: U(401), title: TITLE, _srvYtLongId: 'ytLong40100', _srvLongVideoUrl: vid(401), _srvAudioUrl: `${SB}/storage/v1/object/public/srv-assets/pkg_401/a.mp3` },
     pkg_farsi: { id: 'pkg_farsi', engine: 'SRV Farsi', srvTaskUid: 'x', title: TITLE, _srvLongVideoUrl: vid(999) },
     pkg_405: { id: 'pkg_405', engine: 'SRV English', srvTaskUid: U(405), title: TITLE, _srvLongVideoUrl: vid(405) },
   };
