@@ -65,7 +65,7 @@ const tlines = s.tl.items.map((x) => `${x.timestamp} ${x.title}`);
 ok('title ≤ 100 characters, names the month and length', s.title.length <= 100 && /November 2026/.test(s.title) && new RegExp(Math.round(s.tl.totalSec / 60) + ' Min').test(s.title), s.title);
 ok('description: tracklist with accurate timestamps (first 0:00), a link to every original song, AI disclosure', tlines.every((l) => s.description.includes(l)) && s.description.includes('0:00 ') && s.tl.items.filter((x) => !/^TEST/.test(x.youtubeVideoId || '')).every((x) => s.description.includes('https://youtu.be/' + x.youtubeVideoId)) && s.description.includes(M.SRV2_MIX_AI_DISCLOSURE));
 ok('lineage: every source song keeps its package, task, YouTube id and audio source', s.lineage.length === s.tl.items.length && s.lineage.every((l, i) => l.pkgId === s.tl.items[i].pkgId && l.taskUid && l.youtubeVideoId && l.source));
-ok('monthly slot proposed separately: last Saturday of the month 2:00 PM ET (Sat 28 Nov 2026 = 19:00 UTC), never a Long/Short slot', s.slot.utcIso === '2026-11-28T19:00:00.000Z' && s.slot.mode === 'manual-public' && !M.srv2MixSlotCollides(s.slot));
+ok('monthly slot proposed separately: first Sunday of the month 12:00 PM ET (Sun 1 Nov 2026 = 17:00 UTC), never a Long/Short slot', s.slot.utcIso === '2026-11-01T17:00:00.000Z' && s.slot.mode === 'manual-public' && !M.srv2MixSlotCollides(s.slot));
 ok('file plan keeps the ~30-min 1080p file under the 500 MB storage limit', s.plan.fitsLimit && s.plan.videoBitsPerSecond > 1_500_000, s.plan);
 // 7. build excerpt
 await page.click('#build');
