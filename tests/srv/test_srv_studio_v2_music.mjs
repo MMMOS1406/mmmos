@@ -117,7 +117,7 @@ ok('Mood mapping: Romantic/Emotional/Happy → colour and tempo inside deep hous
   const body = { engine: 'SRV English', mood: 'Female — Emotional', contentType: 'Short Video', contentFormat: 'short', taskName: 't', recentPackages: [{ title: 'Old Song', mood: 'x' }] };
   const v1prompt = (base('api/generate.js').match(/const SRV_ENGLISH_PROMPT = `([\s\S]*?)`;/) || [])[1];
   M._resetSrvStudioV2FlagCache(); await call(body);
-  ok('/api/generate: no srvStudioV2 field → original V1 SRV English system prompt', sent.at(-1).system === v1prompt && sent.at(-1).model === 'claude-sonnet-4-5');
+  ok('/api/generate: no srvStudioV2 field → original V1 SRV English system prompt', sent.at(-1).system === v1prompt && sent.at(-1).model === 'claude-sonnet-5-5');   // claude-sonnet-4-5 retired 2026-11-30
   M._resetSrvStudioV2FlagCache(); await call({ ...body, srvStudioV2: true });
   ok('/api/generate: srvStudioV2 requested but flag row OFF → still V1 (fails closed)', sent.at(-1).system === v1prompt);
   flagValue = 'true'; M._resetSrvStudioV2FlagCache(); const r = await call({ ...body, srvStudioV2: true });
@@ -137,6 +137,7 @@ ok('Mood mapping: Romantic/Emotional/Happy → colour and tempo inside deep hous
     console: { log() {}, warn() {}, error() {} }, process: { env: { ANTHROPIC_API_KEY: 'k' } }, AbortController, setTimeout, clearTimeout, JSON, Date, Math, Object, Array, String, Number, Set, Promise, RegExp, Error,
     SUPABASE_URL: 'https://stub.invalid', SUPABASE_SERVICE_KEY: 'svc',
     _stripLearningInputs: G0.stripLearningInputs, _slGate: (o) => import('../../lib/srvStudioPolicy.mjs').then((P) => P.studioShortGate({ ...o, fetchImpl: async () => ({ ok: true, json: async () => [{ value: '{"enabled":true,"format":"long","formats":["long","short"],"dailyCap":5,"channelId":"UC0nzWQX6AaUqlF5FozNpWPg"}' }] }) }))   /* the sliced handler gets the real gate with its own configuration read (pre-2026-11-24 value: this test is about the music prompt) */,   // G0/C4 added this call to generatePackage; the harness evaluates the function in isolation, so it supplies the real (pure) helper
+    modelRequest: (await import('../../lib/modelRequest.mjs')).modelRequest,
     srvStudioV2FlagEnabled: async () => flagOn, SRV_STUDIO_V2_SYSTEM: M.SRV_STUDIO_V2_SYSTEM, buildSrvStudioV2UserPrompt: M.buildSrvStudioV2UserPrompt, finalizeSrvStudioV2Package: M.finalizeSrvStudioV2Package,
     fetch: async (u, opt) => { const b = JSON.parse(opt.body); sent.push(b); return { ok: true, json: async () => ({ content: [{ text: '<package>' + JSON.stringify(b.system === M.SRV_STUDIO_V2_SYSTEM ? GOOD : { title: 'V1', lyrics: 'x' }) + '</package>' }] }) }; },
   };
