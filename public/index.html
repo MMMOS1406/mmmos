@@ -19412,6 +19412,13 @@ function _srvFarsiRenderNoteHtml(pkg,isLong){
   }
   return `<div data-srvf-render="old" style="padding:8px 12px;background:rgba(239,68,68,0.07);border:1px solid rgba(239,68,68,0.35);border-radius:8px;font-size:11px;color:#f87171;margin-bottom:10px;line-height:1.5">⚠ This video was made with an older version of the SRV Farsi video style${v?'':' (before 27 Oct 2026)'}. Press <strong>↻ Rebuild</strong>, then Build, to render it again with the current motion, text and snow.</div>`;
 }
+// 2026-12-01 — after an upload, ask storage how big the stored file is. A difference means the video is not usable: stop
+// before anything is recorded as built. If storage cannot be asked (network) or answers without a size (0 or missing), the build is not blocked.
+async function _srvFarsiVerifyStored(url,sentBytes){
+  let len=NaN;
+  try{ const r=await fetch(url,{method:'HEAD',cache:'no-store'}); if(r.ok) len=Number(r.headers.get('content-length')); }catch(_){ return; }
+  if(isFinite(len)&&len>0&&len!==sentBytes) throw new Error('The stored video is '+len+' bytes but '+sentBytes+' were sent. The upload is incomplete, so this build was not accepted. Press Build again.');
+}
 async function _srvFarsiBuildTrigger(pkgId,taskId){
   const btn=document.getElementById('srv-farsi-build-btn-'+pkgId);
   const statusEl=document.getElementById('srv-farsi-build-status-'+pkgId);
@@ -19494,6 +19501,7 @@ async function _srvFarsiBuildTrigger(pkgId,taskId){
     setStatus('Uploading the video…','#8b5cf6');
     const file=new File([result.blob],'srv_farsi_'+_kind+'.webm',{type:result.blob.type});
     const videoUrl=await _srvUploadToStorage(pkgId,file,_kind);
+    await _srvFarsiVerifyStored(videoUrl,file.size); // the stored file must be the file that was sent, or the build is not accepted
     if(isLongTask){
       pkg._srvLongVideoUrl=videoUrl; pkg._srvLongRenderVersion=SRV_FARSI_RENDERER_VERSION; pkg._srvLongRenderedAt=new Date().toISOString(); pkg._srvLongRenderBuild=SRV_FARSI_UI_BUILD;
       try{ const _a=new Audio(URL.createObjectURL(audio.file)); await new Promise(function(r){_a.onloadedmetadata=r;_a.onerror=r;setTimeout(r,4000);}); if(isFinite(_a.duration)&&_a.duration>0)pkg._srvLongDurationSec=Math.round(_a.duration*10)/10; URL.revokeObjectURL(_a.src); }catch(_){}
@@ -19563,7 +19571,7 @@ const SRV_FARSI_SHORT_MIN_SEC=25, SRV_FARSI_SHORT_MAX_SEC=35, SRV_FARSI_SHORT_DE
 const SRV_FARSI_SHORT_SOURCE_MIN_SEC=120;
 // Build label shown in the Short panel. A tab that loaded the app before a new preview/production build keeps running
 // the old code until it is reloaded; Create checks the deployed page first and refuses to run from an outdated tab.
-const SRV_FARSI_UI_BUILD='srvf-2026-11-30-a';
+const SRV_FARSI_UI_BUILD='srvf-2026-12-01-a';
 async function _srvFarsiPageIsCurrent(){
   try{ const r=await fetch(location.pathname||'/',{cache:'no-store'}); if(!r.ok)return null; const t=await r.text();
     return t.indexOf("const SRV_FARSI_UI_BUILD='"+SRV_FARSI_UI_BUILD+"'")>=0; }catch(_){ return null; } // null = could not check (do not block)
@@ -21895,7 +21903,9 @@ async function _srvRenderVideo(opts){
   // v13.74.14 — unified 1Mbps for both Short + Long. Long at 1.5Mbps hit Supabase 50MB ceiling. 1Mbps × 180s = ~22MB. YouTube transcodes anyway.
   const recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: isFarsiComposed ? (isShort ? 6_000_000 : 8_000_000) : 1_000_000 }); // SRV Farsi: SRV English's bitrate (1 Mbps smeared the title edges and the flakes)
   const chunks = [];
-  recorder.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+  // 2026-12-01 (SRV Farsi): count what the recorder really delivers, so an empty recording is caught in seconds, not after the whole song.
+  let _recBytes = 0, _framesDrawn = 0;
+  recorder.ondataavailable = e => { if(e.data && e.data.size){ chunks.push(e.data); _recBytes += e.data.size; } };
   // ── Helper: draw one background image with per-scene Ken Burns ──────────────
   // isAvatar=true → contain mode (no crop, full face visible, black letterbox if needed)
   // isAvatar=false → fill/cover mode (Ken Burns pan+zoom)
@@ -22513,9 +22523,13 @@ async function _srvRenderVideo(opts){
     try { thumbDataUrl = canvas.toDataURL('image/jpeg', 0.92); } catch(_){}
   }
   _thumbCaptureMode = false;
-  recorder.start();
+  recorder.start(isFarsiComposed ? 1000 : undefined); // SRV Farsi: data arrives every second, so a dead recorder is visible early
   // v13.69.8 — AudioContext auto-suspends in Chrome/Brave until user gesture; resume before play or WebAudio graph is silent → no sound in recording
   await audioCtx.resume();
+  if(isFarsiComposed && audioCtx.state !== 'running'){
+    try{ recorder.onstop=null; recorder.stop(); }catch(_){} try{ URL.revokeObjectURL(audioObjectUrl); }catch(_){} const _st=audioCtx.state; try{ audioCtx.close(); }catch(_){}
+    throw new Error('The browser did not start its audio engine (state: '+_st+'), so no sound can be recorded. Nothing was uploaded. Click anywhere on this page once, close other apps that use the sound card (for example GarageBand), then press Build again.');
+  }
   // v13.69.468 — start from vocal onset (skip instrumental intro); lyrics are timed relative to this point
   audio.currentTime = vocalStart;
   await audio.play();
@@ -22524,9 +22538,23 @@ async function _srvRenderVideo(opts){
     let rafId = null;
     // v13.69.82 FIX 4: single-stop flag — audio.onended is primary; wall-clock is safety fallback
     // ensures visuals run to the final frame and recorder stops exactly when audio ends
-    let _stopped=false;
+    let _stopped=false, _wd=null;
+    // 2026-12-01 — SRV Farsi: a recording that stays empty must stop the build with a clear reason (task 239 stored a 110-byte
+    // header while the page said "Rendered"). What the browser delivered is listed in the message so the cause can be read.
+    const _diag=function(){ return 'recorded '+_recBytes+' bytes, '+_framesDrawn+' frames drawn, audio engine '+audioCtx.state+', audio at '+((audio.currentTime||0)).toFixed(1)+' s, page '+document.visibilityState+(document.hasFocus()?', focused':', NOT focused'); };
+    const _fail=function(msg){
+      if(_stopped) return; _stopped=true;
+      const why=msg+' ['+_diag()+']';
+      if(rafId){cancelAnimationFrame(rafId);rafId=null;} if(_wd){clearTimeout(_wd);_wd=null;}
+      try{recorder.onstop=null; recorder.stop();}catch(_){} try{audio.pause();}catch(_){} try{URL.revokeObjectURL(audioObjectUrl);}catch(_){} try{audioCtx.close();}catch(_){}
+      reject(new Error(why));
+    };
+    if(isFarsiComposed){
+      _wd=setTimeout(function(){ _wd=null; if(!_stopped && _recBytes<50000) _fail('No video is being recorded: the browser delivered almost nothing in the first 10 seconds. Nothing was uploaded. Keep this tab open and in front, close other apps that use the sound card (for example GarageBand), then press Build again.'); },10000);
+    }
     const _stopRender=function(){
       if(_stopped)return; _stopped=true;
+      if(_wd){clearTimeout(_wd);_wd=null;}
       if(rafId){cancelAnimationFrame(rafId);rafId=null;}
       drawFrame(Math.min((performance.now()-t0)/1000,targetDur)); // guarantee final frame drawn
       try{recorder.stop();audio.pause();}catch(_){}
@@ -22535,15 +22563,19 @@ async function _srvRenderVideo(opts){
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
       if(t >= targetDur){ _stopRender(); return; } // safety: wall-clock fallback
-      drawFrame(t);
+      drawFrame(t); _framesDrawn++;
       if(statusCb) statusCb(`Rendering ${type} · ${t.toFixed(0)}s / ${targetDur.toFixed(0)}s`);
       rafId = requestAnimationFrame(tick);
     };
     recorder.onstop = () => {
       if(rafId) cancelAnimationFrame(rafId);
+      const _why=_diag();
       URL.revokeObjectURL(audioObjectUrl);
       try { audioCtx.close(); } catch(_){ }
       const blob = new Blob(chunks, { type: mime.split(';')[0] });
+      // SRV Farsi: a finished video that is only a few bytes per second is empty, not a video. Never hand it on.
+      const _need = isFarsiComposed ? Math.max(100000, Math.round(targetDur*20000)) : 0;
+      if(blob.size < _need){ reject(new Error('The video came out empty or incomplete ('+blob.size+' bytes; at least '+_need+' were expected). Nothing was uploaded. ['+_why+']')); return; }
       resolve({ blob, thumbDataUrl }); // v13.69.8 — thumbDataUrl for LONG thumbnail set
     };
     recorder.onerror = e => reject(new Error('MediaRecorder error: ' + (e.error||e.message||'unknown')));
