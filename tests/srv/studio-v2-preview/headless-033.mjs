@@ -48,7 +48,7 @@ let S = await page.evaluate(() => { const s = window.__srv2Mix.state; return { m
 const byT = Object.fromEntries(S.el.songs.map((x) => [x.title, x]));
 ok('Generate: month preselected; eligibility from the server — 8 public SRV Studio Longs eligible; the unpublished one listed as not public; the Short not listed', S.el.eligibleCount === 8 && byT['Unpublished Long'].reason === 'not_public' && !S.el.songs.some((x) => x.pkgId === 'pkg_mix_short') && /^2026-1[01]$/.test(S.month), { month: S.month, n: S.el.eligibleCount });
 ok('audio source per song: original MP3 when kept, else the Long soundtrack', byT['TEST song F (original MP3)'].audioSource === 'original-mp3' && byT['But the photograph lied'].audioSource === 'long-video-aac');
-ok('readiness: enough music → ready (shown to the VA with the planned slot)', S.el.ready === true && /last Saturday, 2:00 PM ET/.test(await page.evaluate(() => document.getElementById('srv2-mix-overlay').innerText)));
+ok('readiness: enough music → ready (shown to the VA with the planned slot)', S.el.ready === true && /first Sunday, 12:00 PM ET/.test(await page.evaluate(() => document.getElementById('srv2-mix-overlay').innerText)));
 // 2. select + analyse
 await page.evaluate(() => document.querySelector('#mx-suggest').click()); await page.evaluate(() => document.querySelector('#mx-analyse').click());
 await page.waitForFunction(() => { const s = window.__srv2Mix.state; return s.order.length && s.order.every((id) => s.analysis[id]) && !s.busy; }, { timeout: 600000, polling: 1000 });

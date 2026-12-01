@@ -51,7 +51,7 @@ ok('duplicate protection: same key refused; same mix package refused; second mix
 
 // monthly slot
 const sl = ['2026-11', '2026-12', '2027-01', '2027-03', '2027-10'].map((m) => M.srv2MixMonthlySlot(m));
-ok('monthly slot = last Saturday 2:00 PM America/New_York, DST-correct (Nov 28 EST 19:00Z · Mar 27 EDT 18:00Z · Oct 30 2027 EDT 18:00Z)', sl[0].utcIso === '2026-11-28T19:00:00.000Z' && sl[1].utcIso === '2026-12-26T19:00:00.000Z' && sl[2].utcIso === '2027-01-30T19:00:00.000Z' && sl[3].utcIso === '2027-03-27T18:00:00.000Z' && sl[4].utcIso === '2027-10-30T18:00:00.000Z' && sl.every((s) => s.localTime === '14:00' && s.weekday === 'Saturday'), sl.map((s) => s.utcIso));
+ok('monthly slot = first Sunday 12:00 PM America/New_York, DST-correct (Nov 1 EST 17:00Z · Mar 7 2027 EST 17:00Z · Oct 3 2027 EDT 16:00Z)', sl[0].utcIso === '2026-11-01T17:00:00.000Z' && sl[1].utcIso === '2026-12-06T17:00:00.000Z' && sl[2].utcIso === '2027-01-03T17:00:00.000Z' && sl[3].utcIso === '2027-03-07T17:00:00.000Z' && sl[4].utcIso === '2027-10-03T16:00:00.000Z' && sl.every((s) => s.localTime === '12:00' && s.weekday === 'Sunday'));
 ok('the monthly slot never coincides with the weekly Long (Fri 7 AM) or Short (Sun 6 PM) slots', sl.every((s) => !M.srv2MixSlotCollides(s)));
 
 // size plan

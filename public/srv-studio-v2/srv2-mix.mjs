@@ -294,7 +294,7 @@ export function mount(root, deps) {
     <div class="mx-head"><div><div class="mx-eyebrow">SRV STUDIO · MONTHLY MIX</div><div class="mx-title">${esc(monthLabel())}</div></div>
       <div class="mx-row"><label>Month <input id="mx-month" type="month" value="${esc(S.month)}" ${S.busy ? 'disabled' : ''}></label><button id="mx-close" class="mx-ghost">Close</button></div></div>
     <div class="mx-steps">${steps.map((s, i) => `<span class="${i <= at ? 'on' : ''}">${i + 1} · ${s}</span>`).join('')}</div>
-    ${S.el ? `<div class="mx-ready ${S.el.ready ? 'ok' : 'warn'}">${S.el.ready ? `✓ ${S.el.eligibleCount} songs are ready to use (${M.srv2Clock(S.el.possibleSec)} in total) — choose any two or more, in any order; the Mix is exactly as long as your songs` : '⏳ ' + esc(S.el.readiness) + ` — ${S.el.eligibleCount} ready (${M.srv2Clock(S.el.possibleSec)}). Your draft is kept; you can prepare a later month.`} · Planned public release: <b>${esc(slotLabel)}</b> (last Saturday, 2:00 PM ET) — uploads stay PRIVATE</div>${catalogLine()}` : ''}
+    ${S.el ? `<div class="mx-ready ${S.el.ready ? 'ok' : 'warn'}">${S.el.ready ? `✓ ${S.el.eligibleCount} songs are ready to use (${M.srv2Clock(S.el.possibleSec)} in total) — choose any two or more, in any order; the Mix is exactly as long as your songs` : '⏳ ' + esc(S.el.readiness) + ` — ${S.el.eligibleCount} ready (${M.srv2Clock(S.el.possibleSec)}). Your draft is kept; you can prepare a later month.`} · Planned public release: <b>${esc(slotLabel)}</b> (first Sunday, 12:00 PM ET) — uploads stay PRIVATE</div>${catalogLine()}` : ''}
     <div id="mx-busy" class="mx-busy" ${S.busy ? '' : 'hidden'}>${esc(S.busy || '')}</div>
     ${S.busy && S.abort ? '<button id="mx-cancel" class="mx-ghost">Cancel</button>' : ''}
     <div class="mx-msg">${esc(S.msg)}</div>
@@ -364,7 +364,7 @@ export function mount(root, deps) {
 }
 const REASONS = { not_public: 'private or not public on YouTube', not_uploaded: 'not uploaded to YouTube yet', not_built: 'no finished Long video yet', no_audio_source: 'its audio file is missing', unknown_duration: 'its length is not recorded', other_channel: 'belongs to another channel', not_found_on_youtube: 'not found on the SRV Studio channel' };
 const reasonText = (r) => REASONS[r] || r;
-// The month whose mix is due next: this month if its last-Saturday slot is still ahead, otherwise next month.
+// The month whose mix is due next: this month if its first-Sunday slot is still ahead, otherwise next month.
 export function nextMixMonth(nowMs) {
   const d = new Date(nowMs); let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
   const key = (yy, mm) => yy + '-' + String(mm).padStart(2, '0');
