@@ -17,8 +17,9 @@ const THUMB = jpeg(480, 270, 9000, 50);
 ok('parseImage reads JPEG and PNG sizes from the bytes', parseImage(jpeg(1672, 941)).width === 1672 && parseImage(jpeg(1672, 941)).height === 941 && parseImage(png(1920, 1080)).type === 'png' && parseImage(png(1920, 1080)).height === 1080);
 ok('parseImage rejects GIF, text and short buffers', parseImage(Buffer.from('GIF89a' + 'x'.repeat(40))).type === null && parseImage(Buffer.from('hello world, not an image at all')).type === null && parseImage(Buffer.alloc(5)).type === null);
 const reg0 = normalizeRegistry(null, 'srv_farsi');
-const good = { business: 'srv_farsi', artist: 'duet', label: 'Studio duet', focus: { fx: 0.5, fy: 0.35, fw: 0.2 }, image: jpeg(1672, 941), thumb: THUMB };
-ok('a valid Farsi duet upload passes', validateUpload(good, reg0).ok === true);
+const good = { business: 'srv_farsi', artist: 'female', label: 'Studio portrait', focus: { fx: 0.5, fy: 0.35, fw: 0.2 }, image: jpeg(1672, 941), thumb: THUMB };
+ok('a valid Farsi female upload passes', validateUpload(good, reg0).ok === true);
+ok('Farsi is female only now: male and duet uploads are refused', ['male', 'duet'].every((x) => validateUpload({ ...good, artist: x }, reg0).error === 'artist_not_allowed'));
 for (const [n, mut, err] of [
   ['unknown business', { business: 'nextwave' }, 'unknown_business'], ['artist not in the list', { artist: 'child' }, 'artist_not_allowed'],
   ['too small', { image: jpeg(800, 450) }, 'image_too_small'], ['portrait / not 16:9', { image: jpeg(1080, 1920) }, 'image_too_small'], ['square-ish large', { image: jpeg(2000, 1800) }, 'image_not_landscape_16_9'],
@@ -26,15 +27,15 @@ for (const [n, mut, err] of [
   ['missing thumb', { thumb: null }, 'thumb_missing'], ['focus out of range', { focus: { fx: 1.4, fy: 0.3, fw: 0.2 } }, 'focus_out_of_range'], ['focus width too wide', { focus: { fx: 0.5, fy: 0.3, fw: 0.9 } }, 'focus_out_of_range'], ['focus missing', { focus: null }, 'focus_invalid'],
 ]) { const r = validateUpload(Object.assign({}, good, mut), reg0); ok(`validation refuses: ${n}`, r.ok === false && r.error === err, r); }
 ok('SRV English accepts Female (or no artist) and refuses Male and Duet', validateUpload(Object.assign({}, good, { business: 'srv_english', artist: 'female' }), reg0).ok && validateUpload(Object.assign({}, good, { business: 'srv_english', artist: undefined }), reg0).value.artist === 'female' && validateUpload(Object.assign({}, good, { business: 'srv_english', artist: 'male' }), reg0).error === 'artist_not_allowed' && validateUpload(Object.assign({}, good, { business: 'srv_english', artist: 'duet' }), reg0).error === 'artist_not_allowed');
-ok('built-in manifests: Farsi 21 female / 8 male / 8 duet, English 19 female', BUILTIN_AVATARS.srv_farsi.female.length === 21 && BUILTIN_AVATARS.srv_farsi.male.length === 8 && BUILTIN_AVATARS.srv_farsi.duet.length === 8 && BUILTIN_AVATARS.srv_english.female.length === 19 && !BUILTIN_AVATARS.srv_english.male);
+ok('built-in manifests: Farsi 21 female only, English 19 female', BUILTIN_AVATARS.srv_farsi.female.length === 21 && Object.keys(BUILTIN_AVATARS.srv_farsi).join() === 'female' && BUILTIN_AVATARS.srv_english.female.length === 19);
 
 // the server's built-in manifest must stay identical to what the page actually ships
 import { readFileSync } from 'node:fs';
 {
   const html = readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8'), farsi = {};
-  for (const a of ['female', 'male', 'duet']) { const i = html.indexOf('     ' + a + ':['); const seg = html.slice(i, html.indexOf('}],', i) + 2); farsi[a] = [...seg.matchAll(/\{id:'([a-z_0-9]+)'/g)].map((m) => m[1]); }
+  for (const a of ['female']) { const i = html.indexOf('     ' + a + ':['); const seg = html.slice(i, html.indexOf('}],', i) + 2); farsi[a] = [...seg.matchAll(/\{id:'([a-z_0-9]+)'/g)].map((m) => m[1]); }
   const sj = readFileSync(new URL('../../lib/srvStudioV2Avatars.mjs', import.meta.url), 'utf8'); const fin = JSON.parse(/const SRV_STUDIO_V2_AVATARS=(\[.*?\]);\n/s.exec(sj)[1]);
-  ok('server built-in manifest == page: Farsi female/male/duet ids', JSON.stringify(farsi) === JSON.stringify(BUILTIN_AVATARS.srv_farsi), { farsi });
+  ok('server built-in manifest == page: Farsi female ids', JSON.stringify(farsi) === JSON.stringify(BUILTIN_AVATARS.srv_farsi), { farsi });
   ok('server built-in manifest == SRV Studio: the 19 rotation-eligible finals', JSON.stringify(fin.filter((a) => a.rotationEligible && !a.archived).map((a) => a.id)) === JSON.stringify(BUILTIN_AVATARS.srv_english.female));
 }
 
@@ -63,25 +64,25 @@ ok('setup: CEO session', !!CEO);
 let r = await call('publish_auth_set_operator_pin', { pin: '482913', ceo_session_token: CEO }); ok('setup: CEO sets a VA PIN', r.body.ok === true, r.body);
 r = await call('operator_login', { pin: '482913' }); const VA = r.body && r.body.operator_session_token; ok('setup: VA session', !!VA, r.body);
 const as = (role, extra = {}) => Object.assign({}, role === 'ceo' ? { ceo_session_token: CEO } : role === 'va' ? { operator_session_token: VA } : {}, extra);
-const dl = (extra = {}) => as('ceo', Object.assign({ business: 'srv_farsi', artist: 'duet', label: 'Warm duet', focus: { fx: 0.5, fy: 0.35, fw: 0.2 }, image: url(jpeg(1672, 941)), thumb: url(THUMB) }, extra));
+const dl = (extra = {}) => as('ceo', Object.assign({ business: 'srv_farsi', artist: 'female', label: 'Warm portrait', focus: { fx: 0.5, fy: 0.35, fw: 0.2 }, image: url(jpeg(1672, 941)), thumb: url(THUMB) }, extra));
 
 // ── access control ──
 for (const a of ['srv_avatar_library_get', 'srv_avatar_upload', 'srv_avatar_update']) {
   r = await call(a, { business: 'srv_farsi' }); ok(`${a}: unsigned is refused`, r.code === 401, r.body);
   r = await call(a, { business: 'srv_farsi', family_session_token: 'stub.family', ceo_session_token: 'forged.token', operator_session_token: 'forged.token' }); ok(`${a}: forged / Family tokens are refused`, r.code === 401, r.body);
 }
-r = await call('srv_avatar_library_get', as('ceo')); ok('CEO can read both libraries (+ built-in manifest and limits)', r.code === 200 && r.body.ok && r.body.libraries.srv_farsi.items.length === 0 && r.body.libraries.srv_english.items.length === 0 && r.body.builtins.srv_farsi.duet.length === 8, r.body);
+r = await call('srv_avatar_library_get', as('ceo')); ok('CEO can read both libraries (+ built-in manifest and limits)', r.code === 200 && r.body.ok && r.body.libraries.srv_farsi.items.length === 0 && r.body.libraries.srv_english.items.length === 0 && r.body.builtins.srv_farsi.female.length === 21, r.body);
 r = await call('srv_avatar_library_get', as('va')); ok('VA can read both libraries', r.code === 200 && r.body.ok === true, r.body);
 
 // ── upload ──
 const before = storage.size;
 r = await call('srv_avatar_upload', dl()); const farsiItem = r.body && r.body.item;
-ok('CEO uploads a Farsi duet avatar', r.code === 200 && r.body.ok && farsiItem && farsiItem.artist === 'duet' && farsiItem.business === 'srv_farsi' && farsiItem.origin === 'uploaded' && farsiItem.status === 'active', r.body);
+ok('CEO uploads a Farsi avatar', r.code === 200 && r.body.ok && farsiItem && farsiItem.artist === 'female' && farsiItem.business === 'srv_farsi' && farsiItem.origin === 'uploaded' && farsiItem.status === 'active', r.body);
 ok('image and thumbnail are stored under avatars/srv_farsi/ in srv-assets and the URLs point at them', storage.size === before + 2 && [...storage.keys()].every((k) => k.startsWith('avatars/srv_farsi/')) && farsiItem.src.includes('/storage/v1/object/public/srv-assets/avatars/srv_farsi/') && farsiItem.thumb.endsWith('-thumb.jpg') && farsiItem.file.sha256.length === 64);
 ok('the registry is persisted (app_settings) with the item, revision 1', (() => { const row = db.app_settings.find((x) => x.key === 'srv_avatar_library_srv_farsi'); const o = row && JSON.parse(row.value); return o && o.rev === 1 && o.items.length === 1 && o.items[0].id === farsiItem.id; })());
 r = await call('srv_avatar_upload', dl()); ok('the same image again is refused as a duplicate', r.code === 409 && r.body.error === 'duplicate_image', r.body);
-r = await call('srv_avatar_upload', as('va', { business: 'srv_farsi', artist: 'male', label: 'VA male', focus: { fx: 0.3, fy: 0.3, fw: 0.15 }, image: url(png(1920, 1080, 50_000, 3), 'png'), thumb: url(THUMB) })); const vaItem = r.body && r.body.item;
-ok('VA uploads a Farsi male PNG avatar', r.code === 200 && vaItem && vaItem.artist === 'male' && vaItem.createdBy === 'operator' && vaItem.file.type === 'png' && vaItem.src.endsWith('.png'), r.body);
+r = await call('srv_avatar_upload', as('va', { business: 'srv_farsi', artist: 'female', label: 'VA portrait', focus: { fx: 0.3, fy: 0.3, fw: 0.15 }, image: url(png(1920, 1080, 50_000, 3), 'png'), thumb: url(THUMB) })); const vaItem = r.body && r.body.item;
+ok('VA uploads a Farsi PNG avatar', r.code === 200 && vaItem && vaItem.artist === 'female' && vaItem.createdBy === 'operator' && vaItem.file.type === 'png' && vaItem.src.endsWith('.png'), r.body);
 r = await call('srv_avatar_upload', as('ceo', { business: 'srv_english', artist: 'female', label: 'English portrait', focus: { fx: 0.5, fy: 0.35, fw: 0.17 }, image: url(jpeg(1672, 941, 41_000, 9)), thumb: url(THUMB) })); const engItem = r.body && r.body.item;
 ok('CEO uploads an English (female) avatar', r.code === 200 && engItem && engItem.artist === 'female' && engItem.business === 'srv_english', r.body);
 r = await call('srv_avatar_upload', as('ceo', { business: 'srv_english', artist: 'male', label: 'x', focus: { fx: 0.5, fy: 0.3, fw: 0.2 }, image: url(jpeg(1672, 941, 42_000, 11)), thumb: url(THUMB) })); ok('English refuses a Male avatar (Female only)', r.code === 400 && r.body.error === 'artist_not_allowed', r.body);
@@ -97,7 +98,7 @@ for (const [n, mut, code, e] of [
 // ── protection and removal ──
 db.packages.push({ package_id: 'pkg_x', full_package: JSON.stringify({ id: 'pkg_x', srvAvatarId: 'female_03', srvAvatarArtist: 'female', note: 'published' }) });
 db.packages.push({ package_id: 'pkg_y', full_package: JSON.stringify({ id: 'pkg_y', srvAvatar: { id: vaItem.id } }) });
-r = await call('srv_avatar_upload', dl({ replaceId: vaItem.id, artist: 'male', image: url(jpeg(1920, 1080, 44_000, 31)) })); ok('replace is refused while a package uses the avatar (images used by packages are protected)', r.code === 409 && r.body.error === 'avatar_in_use', r.body);
+r = await call('srv_avatar_upload', dl({ replaceId: vaItem.id, artist: 'female', image: url(jpeg(1920, 1080, 44_000, 31)) })); ok('replace is refused while a package uses the avatar (images used by packages are protected)', r.code === 409 && r.body.error === 'avatar_in_use', r.body);
 r = await call('srv_avatar_upload', dl({ replaceId: farsiItem.id, image: url(jpeg(1920, 1080, 45_000, 32)) })); const replaced = r.body && r.body.item;
 ok('replace works for an unused uploaded avatar: same id, new image/paths, history kept', r.code === 200 && replaced && replaced.id === farsiItem.id && replaced.src !== farsiItem.src && replaced.createdAt === farsiItem.createdAt && replaced.replacedBy === 'ceo' && storage.has(farsiItem.file.path), r.body);
 r = await call('srv_avatar_upload', dl({ replaceId: 'female_03', artist: 'female', image: url(jpeg(1920, 1080, 46_000, 33)) })); ok('a built-in avatar cannot be replaced (it is not an uploaded one)', r.code === 404, r.body);
@@ -110,8 +111,8 @@ ok('rename + re-frame an uploaded avatar (label sanitized, focus stored)', r.cod
 r = await call('srv_avatar_update', as('ceo', { business: 'srv_farsi', id: 'nope', op: 'remove' })); ok('unknown avatar → 404', r.code === 404, r.body);
 r = await call('srv_avatar_update', as('ceo', { business: 'srv_farsi', id: 'female_03', op: 'delete' })); ok('there is no delete operation', r.code === 400 && r.body.error === 'op_not_allowed', r.body);
 // a group can never be emptied
-let lastErr = null; for (const id of BUILTIN_AVATARS.srv_farsi.male.concat([vaItem.id])) { r = await call('srv_avatar_update', as('ceo', { business: 'srv_farsi', id, op: 'remove' })); if (!r.body.ok) { lastErr = r.body.error; break; } }
-ok('an artist group always keeps at least one active avatar (Male: 8 built-in + 1 uploaded; removing them one by one, the last one is refused)', lastErr === 'last_active_avatar', lastErr);
+let lastErr = null; for (const id of BUILTIN_AVATARS.srv_farsi.female.concat([vaItem.id, farsiItem.id])) { r = await call('srv_avatar_update', as('ceo', { business: 'srv_farsi', id, op: 'remove' })); if (!r.body.ok) { lastErr = r.body.error; break; } }
+ok('the Farsi group always keeps at least one active avatar (removing them one by one, the last one is refused)', lastErr === 'last_active_avatar', lastErr);
 const engIds = BUILTIN_AVATARS.srv_english.female.concat([engItem.id]); let engLast = null; for (const id of engIds) { r = await call('srv_avatar_update', as('va', { business: 'srv_english', id, op: 'remove' })); if (!r.body.ok) { engLast = r.body.error; break; } }
 ok('English likewise keeps at least one active avatar (19 built-in + 1 uploaded: removing them one by one, the last is refused)', engLast === 'last_active_avatar', engLast);
 r = await call('srv_avatar_library_get', as('ceo'));

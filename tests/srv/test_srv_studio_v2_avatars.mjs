@@ -152,7 +152,6 @@ function makeEnv() {
   const farsiCfg = (s) => s.slice(s.indexOf('{id:"srv_farsi"'), s.indexOf('{id:"srv_english"'));
   ok('SRV Farsi avatar pools config unchanged', farsiCfg(H) === farsiCfg(BASE_H));
   const nested = (s, sig) => { const i = s.indexOf(sig); return s.slice(i, s.indexOf('\n    }\n', i)); };
-  ok('SRV Farsi avatar picker (_farsiPickAvatar) unchanged', nested(H, '    function _farsiPickAvatar(') === nested(BASE_H, '    function _farsiPickAvatar('));
   ok('SRV Farsi build trigger unchanged', top(H, '_srvFarsiBuildTrigger') === top(BASE_H, '_srvFarsiBuildTrigger'));
   ok('Shared renderer _srvRenderVideo unchanged', top(H, '_srvRenderVideo') === top(BASE_H, '_srvRenderVideo'));
   const man = JSON.parse(read('docs/srv-studio-v2/avatar-rollback-manifest.json'));

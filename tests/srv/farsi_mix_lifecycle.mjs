@@ -10,7 +10,7 @@ const mk = () => {
   st.tasks.push(T(901, 'SRV Farsi', 'SRV Farsi — Female — Romantic · Short', { mood: 'Female — Romantic', mode: 'Female — Romantic', contentType: 'Short Video', contentFormat: 'short', isLong: false }));
   st.tasks.push(T(801, 'SRV English', 'SRV English — Female — Emotional · Long', { mood: 'Female — Emotional', mode: 'Female — Emotional', contentType: 'Long', contentFormat: 'long', isLong: true }));
   fx.settings.mmm_finance_v118 = JSON.stringify(st);
-  const arts = ['Female', 'Male', 'Duet', 'Female', 'Female', 'Male', 'Duet', 'Female', 'Female', 'Male', 'Female', 'Duet']; const moods = ['Romantic', 'Romantic', 'Romantic', 'Romantic', 'Happy', 'Romantic', 'Romantic', 'Romantic', 'Romantic', 'Emotional', 'Romantic', 'Romantic'];
+  const arts = Array(12).fill('Female'); const moods = ['Romantic', 'Romantic', 'Romantic', 'Romantic', 'Happy', 'Romantic', 'Romantic', 'Romantic', 'Romantic', 'Emotional', 'Romantic', 'Romantic'];
   const longs = arts.map((a, i) => { const id = 'pkg_M' + i; const yt = 'VIDmix' + String(i).padStart(5, '0'); return { package_id: id, engine: 'SRV Farsi', youtube_video_id: yt, generated_at: '2026-10-' + String(10 + i).padStart(2, '0') + 'T10:00:00Z', full_package: JSON.stringify({ id, engine: 'SRV Farsi', title: 'آهنگ شماره ' + (i + 1), titleFinglish: 'Ahang ' + (i + 1), artist: a, mood: a + ' — ' + moods[i], contentType: 'LongScript', contentFormat: 'long', isTest: false, _srvLongVideoUrl: '/home2.js', _srvYtLongId: yt, _srvLongDurationSec: 250 + i * 3, srvPublish: { privacyStatus: 'public' }, _srvAvatarChoice: { id: a.toLowerCase() + '_01', artist: a.toLowerCase() }, generatedAt: '2026-10-' + String(10 + i).padStart(2, '0') + 'T10:00:00Z' }) }; });
   fx.tables.packages = longs; fx.tables.youtube_channels = []; fx.tables.youtube_videos_analytics = []; return fx;
 };
@@ -28,7 +28,7 @@ try {
     check('flag decision: local host + param, or an isolated validation (preview) host + param; NEVER the production aliases, other hosts or look-alikes; the release-time override still works', f.localAsk && !f.localNo && f.localStored && f.previewAsk && !f.previewNoAsk && !f.prod1 && !f.prod2 && !f.prod3 && !f.other && !f.lookalike && f.forced, JSON.stringify(f)); await p0.close(); await r0.stub.close(); }
   // ── flag OFF (the production state): nothing about Mix is reachable ──
   { const r = await run('admin', false), p = r.page;
-    const off = await p.evaluate(async () => { const t = D.tasks.find((x) => x.id === 901); _srvFarsiVaSetArtistFormat(901, 'format', 'Mix'); const html = renderSRVFarsiLifecycleCard(t); return { on: _srvfMixOn(), isMix: !!t.isMix, fmt: t.contentFormat, mixInHtml: /Mix/.test(html.replace(/<style[\s\S]*?<\/style>/g, '')) }; });
+    const off = await p.evaluate(async () => { window.alert = () => {}; _srvFarsiOpenFormat('901', 'mix'); const t = D.tasks.find((x) => x.id === 901); const html = renderSRVFarsiLifecycleCard(t); return { on: _srvfMixOn(), isMix: !!t.isMix, fmt: t.contentFormat, mixInHtml: /data-srvf-format="mix"/.test(html) }; });
     check('flag OFF: Mix cannot be selected (format change ignored) and the card shows no Mix option', off.on === false && !off.isMix && off.fmt === 'short' && !off.mixInHtml, JSON.stringify(off));
     check('flag OFF: no Mix module was requested', !(r.stub && (await fetchJson(r.stub.origin + '/__stub/log')).statics.some((s) => /srv-farsi-mix/.test(String(s)))));
     await p.close(); await r.stub.close(); }
@@ -37,28 +37,28 @@ try {
     const r = await run(role, true), p = r.page; const L = (s) => `${role}: ${s}`;
     check(L('flag ON locally (preview host only)'), await p.evaluate(() => _srvfMixOn() === true));
     // choose Mix on the Generate step
-    const fmtOpts = await p.evaluate(() => { const t = D.tasks.find((x) => x.id === 901); const h = renderSRVFarsiLifecycleCard(t); return [...h.matchAll(/<option value="(Auto|Short|Long|Mix)"/g)].map((m) => m[1]); });
-    check(L('Generate offers Short, Long and Mix'), ['Short', 'Long', 'Mix'].every((x) => fmtOpts.includes(x)), fmtOpts.join(','));
-    await p.evaluate(() => { _srvFarsiVaSetArtistFormat(901, 'format', 'Mix'); currentTab = 'tasks'; openExec('901'); }); await W(r, 1500);
+    const fmtOpts = await p.evaluate(() => { const t = D.tasks.find((x) => x.id === 901); const h = renderSRVFarsiLifecycleCard(t); return [...h.matchAll(/data-srvf-format="(short|long|mix)"/g)].map((m) => m[1]); });
+    check(L('Generate offers Long, Short and Mix'), ['short', 'long', 'mix'].every((x) => fmtOpts.includes(x)), fmtOpts.join(','));
+    await p.evaluate(() => { Object.assign(D.tasks.find((x) => x.id === 901), { isMix: true, contentFormat: 'mix', contentType: 'Mix', isLong: false }); saveAppState(); currentTab = 'tasks'; openExec('901'); }); await W(r, 1500);
     const t1 = await p.evaluate(() => { const t = D.tasks.find((x) => x.id === 901); return { isMix: t.isMix, fmt: t.contentFormat, type: t.contentType, isLong: t.isLong, root: !!document.getElementById('srvfMixRoot-901'), builder: !!document.querySelector('[data-mix-host="901"] .fmx'), stage: _srvFarsiGetStage(901) }; });
     check(L('task becomes a Mix (neither Long nor Short) and the Mix builder loads inside the lifecycle card'), t1.isMix && t1.fmt === 'mix' && t1.type === 'Mix' && t1.isLong === false && t1.root && t1.builder && t1.stage === 'generate', JSON.stringify(t1));
     const sel = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; const c = await _srvfMixHost().candidates(); return { elig: c.filter((x) => x.eligible).length, total: c.length, b: !!b }; });
     check(L('the builder lists the published Farsi Longs (12 eligible from the database inventory)'), sel.b && sel.elig === 12, JSON.stringify(sel));
-    // Artist category and mood are separate selections; four categories incl. All Artists
+    // one female voice: no artist category or mood to choose
     const cats = await p.evaluate(() => [...document.querySelectorAll('[data-mix-host="901"] [data-cat]')].map((x) => x.dataset.cat));
-    check(L('Artist category chips: Female, Male, Duet, All Artists'), ['female', 'male', 'duet', 'all'].every((x) => cats.includes(x)), cats.join(','));
+    check(L('no artist-category or mood chips'), cats.length === 0, cats.join(','));
     // NO fixed minimum: six songs (~25 minutes) are valid; fewer than TWO valid songs are blocked
-    const six = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; b.set({ category: 'all', mood: 'romantic', allMoods: true }); b.selectIds(['pkg_M0', 'pkg_M1', 'pkg_M2', 'pkg_M3', 'pkg_M4', 'pkg_M5']); const v6 = b.validate(); const ok6 = document.querySelector('[data-mix-host="901"] #proceed').disabled === false; b.selectIds(['pkg_M0']); const v1 = b.validate(); const dis1 = document.querySelector('[data-mix-host="901"] #proceed').disabled; return { ok6: v6.ok, proceed6: ok6, runtime6: v6.totalSec, v1ok: v1.ok, problems1: v1.problems.join('; '), dis1 }; });
+    const six = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; b.selectIds(['pkg_M0', 'pkg_M1', 'pkg_M2', 'pkg_M3', 'pkg_M4', 'pkg_M5']); const v6 = b.validate(); const ok6 = document.querySelector('[data-mix-host="901"] #proceed').disabled === false; b.selectIds(['pkg_M0']); const v1 = b.validate(); const dis1 = document.querySelector('[data-mix-host="901"] #proceed').disabled; return { ok6: v6.ok, proceed6: ok6, runtime6: v6.totalSec, v1ok: v1.ok, problems1: v1.problems.join('; '), dis1 }; });
     check(L('no fixed minimum: ~25 minutes of songs is valid and can proceed; a single song is blocked (at least two valid songs)'), six.ok6 && six.proceed6 && six.runtime6 > 20 * 60 && six.runtime6 < 28 * 60 && !six.v1ok && six.dis1 && /at least 2/.test(six.problems1), JSON.stringify(six));
     // multi-select, reorder, remove, duplicate protection
-    const ops = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; b.set({ category: 'all', mood: 'romantic', allMoods: true });
+    const ops = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; 
       b.selectIds(['pkg_M0', 'pkg_M1', 'pkg_M2', 'pkg_M3', 'pkg_M4', 'pkg_M5', 'pkg_M6', 'pkg_M7', 'pkg_M8']); const n9 = b.state.sel.length;
       document.querySelector('[data-mix-host="901"] [data-down="0"]').click(); const swapped = b.state.sel[0] === 'pkg_M1' && b.state.sel[1] === 'pkg_M0';
       document.querySelector('[data-mix-host="901"] [data-rm="8"]').click(); const removed = b.state.sel.length === 8 && !b.state.sel.includes('pkg_M8');
-      const FF = await import('/srv-farsi-mix/lib/srvFarsiMix.mjs'); const twice = [...b.record().tracks, b.record().tracks[0]]; const dup = FF.srvfMixValidate(FF.srvfMixTimeline(twice), { category: 'all', mood: 'romantic', songs: twice });
+      const FF = await import('/srv-farsi-mix/lib/srvFarsiMix.mjs'); const twice = [...b.record().tracks, b.record().tracks[0]]; const dup = FF.srvfMixValidate(FF.srvfMixTimeline(twice), { category: 'female', songs: twice });
       return { n9, swapped, removed, dupBlocked: !dup.ok && /twice/i.test(dup.problems.join(' ')), runtime: b.timeline().totalLabel, ok: b.validate().ok, tracks: b.record().tracks.map((x) => x.pkgId).join(',') }; });
     check(L('multi-select, reorder and remove work; the runtime updates; duplicates are rejected'), ops.n9 === 9 && ops.swapped && ops.removed && ops.dupBlocked, JSON.stringify(ops));
-    check(L('8 songs: the Mix is valid and the runtime is simply the sum (All Artists = Female + Male + Duet)'), ops.ok, ops.runtime);
+    check(L('8 songs: the Mix is valid and the runtime is simply the sum (female voice)'), ops.ok, ops.runtime);
     // background (each Mix can have its own) + thumbnail cover default and choice
     const bgc = await p.evaluate(async () => { const m = await import('/srv-farsi-mix/lifecycle.mjs'); const b = m._test.st(901).builder; b.set({ background: 'night-gold' }); const r1 = b.record(); const first = r1.thumbCover; b.set({ thumbCover: { pkgId: 'pkg_M3' } }); const r2 = b.record(); b.set({ thumbCover: null }); return { bg: r1.background, firstPkg: first && (first.pkgId || first.id), chosen: r2.thumbCover && r2.thumbCover.pkgId }; });
     check(L('background is saved with the package; thumbnail defaults to the first song and can be changed'), bgc.bg === 'night-gold' && !!bgc.firstPkg && bgc.chosen === 'pkg_M3', JSON.stringify(bgc));
@@ -70,7 +70,7 @@ try {
     check(L('the package was written to the packages table only (SRV Farsi, contentType Mix)'), pw.length >= 1 && pw.every((e) => /packages/.test(e.path)), pw.length + ' writes');
     await p.waitForSelector('[data-mix-host="901"] #proceed', { timeout: 8000 }).catch(async (e) => { console.log('DEBUG', JSON.stringify(await p.evaluate(() => ({ stage: _srvFarsiGetStage(901), t: (document.getElementById('srvfMixRoot-901') || document.body).innerText.slice(0, 400), ae: typeof activeExec !== 'undefined' ? String(activeExec) : 'n/a', tab: typeof currentTab !== 'undefined' ? currentTab : 'n/a', pe: 1 })))); throw e; }); await p.evaluate(() => { document.querySelector('[data-mix-host="901"] #proceed').click(); }); await W(r, 1200);
     const rev = await p.evaluate(() => ({ stage: _srvFarsiGetStage(901), txt: (document.getElementById('srvfMixRoot-901') || {}).innerText || '' }));
-    check(L('Proceed moves to REVIEW showing the saved tracklist, runtime and background'), rev.stage === 'review' && /8 songs/.test(rev.txt) && /night-gold/.test(rev.txt), rev.txt.slice(0, 120));
+    check(L('Proceed moves to REVIEW showing the saved tracklist, runtime and background'), rev.stage === 'review' && /8 songs/.test(rev.txt) && /night-gold/.test(rev.txt), rev.stage + ' ' + rev.txt.slice(0, 500));
     // review → build; Send to Approve is not offered until a build exists in the session
     await p.evaluate(() => { [...document.querySelectorAll('#srvfMixRoot-901 [data-mix-act]')].find((b) => b.dataset.mixAct === 'approve-tracklist').click(); }); await W(r, 900);
     const bld = await p.evaluate(() => ({ stage: _srvFarsiGetStage(901), acts: [...document.querySelectorAll('#srvfMixRoot-901 [data-mix-act]')].map((b) => b.dataset.mixAct) }));
@@ -93,18 +93,18 @@ try {
       return { hasPrivate, privOnPublish, stage, bad, final: _srvFarsiGetStage(901), yt: pk.youtubeVideoId, task: D.tasks.find((x) => x.id === 901).status, state: pk.youtubePublishState }; });
     check(L('APPROVE (private-first notice) → PUBLISH (manual private upload hand-off) rejects a bad link, records a good one → DONE'), pub1.hasPrivate && pub1.stage === 'publish' && pub1.privOnPublish && /Paste/.test(pub1.bad) && pub1.final === 'done' && pub1.yt === 'MixDone0001' && pub1.task === 'done' && pub1.state === 'uploaded-private', JSON.stringify(pub1));
     // isolation + Short/Long sources
-    const iso = await p.evaluate(async () => { const e = D.tasks.find((x) => x.id === 801); const before = JSON.stringify(e); _srvFarsiVaSetArtistFormat(801, 'format', 'Mix'); const same = JSON.stringify(e) === before;
+    const iso = await p.evaluate(async () => { const e = D.tasks.find((x) => x.id === 801); const before = JSON.stringify(e); _srvFarsiOpenFormat(801, 'mix'); const same = JSON.stringify(e) === before;
       const srcTask = { id: 777, engine: 'SRV Farsi', isLong: false, contentFormat: 'short', mood: 'Female — Romantic', mode: 'Female — Romantic' }; const srcs = _srvFarsiShortSources(srcTask).map((x) => x.pkg); const c = await _srvfMixHost().candidates();
       return { englishUntouched: same, mixAsShortSource: srcs.some((p) => p.farsiMix), mixInCandidates: c.some((x) => x.pkgId === _srvFarsiPkgForTask(D.tasks.find((y) => y.id === 901)).id), otherEngineMix: (D.packages || []).filter((p) => p.farsiMix && p.engine !== 'SRV Farsi').length }; });
     check(L('isolation: English task untouched, a Mix is never a Short source or a Mix source, no other engine holds Mix data'), iso.englishUntouched && !iso.mixAsShortSource && !iso.mixInCandidates && iso.otherEngineMix === 0, JSON.stringify(iso));
     check(L('no page errors'), r.pageErrors.length === 0, r.pageErrors.join(' | '));
     await p.close(); await r.stub.close();
   }
-  // Auto returns the task to its scheduled format
-  { const r = await run('va', true), p = r.page; const o = await p.evaluate(() => { _srvFarsiVaSetArtistFormat(901, 'format', 'Mix'); const a = { isMix: D.tasks.find((x) => x.id === 901).isMix }; _srvFarsiVaSetArtistFormat(901, 'format', 'Auto'); const t = D.tasks.find((x) => x.id === 901); return { a, isMix: !!t.isMix, fmt: t.contentFormat, type: t.contentType, name: t.name }; });
-    check('Auto restores the scheduled Short format (Mix flag cleared)', o.a.isMix === true && o.isMix === false && o.fmt === 'short' && /Short/.test(o.name), JSON.stringify(o)); await p.close(); await r.stub.close(); }
+  // another format is its own task: the Mix task is never converted back
+  { const r = await run('va', true), p = r.page; const o = await p.evaluate(() => { window.confirm = () => true; window.alert = () => {}; Object.assign(D.tasks.find((x) => x.id === 901), { isMix: true, contentFormat: 'mix', contentType: 'Mix', isLong: false }); const n = D.tasks.length; _srvFarsiOpenFormat('901', 'long'); const t = D.tasks.find((x) => x.id === 901); return { mixKept: t.isMix === true && t.contentFormat === 'mix', added: D.tasks.length - n }; });
+    check('choosing Long on a Mix task creates or opens a separate task; the Mix task stays', o.mixKept && o.added <= 1, JSON.stringify(o)); await p.close(); await r.stub.close(); }
   // Family: no operational access to the Mix lifecycle
-  { const r = await run('family', true), p = r.page; const o = await p.evaluate(() => { const t = D.tasks.find((x) => x.id === 901); const before = t ? t.isMix : null; try { _srvFarsiVaSetArtistFormat(901, 'format', 'Mix'); } catch (e) {} const canTasks = typeof canSeeTab === 'function' ? canSeeTab('tasks') : null; return { role: currentUser && currentUser.id, canTasks, rootShown: !!document.getElementById('srvfMixRoot-901') }; });
+  { const r = await run('family', true), p = r.page; const o = await p.evaluate(() => { const t = D.tasks.find((x) => x.id === 901); const before = t ? t.isMix : null; try { Object.assign(D.tasks.find((x) => x.id === 901), { isMix: true, contentFormat: 'mix', contentType: 'Mix', isLong: false }); saveAppState(); } catch (e) {} const canTasks = typeof canSeeTab === 'function' ? canSeeTab('tasks') : null; return { role: currentUser && currentUser.id, canTasks, rootShown: !!document.getElementById('srvfMixRoot-901') }; });
     check('Family: Mix lifecycle card is not shown', o.rootShown === false, JSON.stringify(o)); await p.close(); await r.stub.close(); }
 } finally { await browser.close(); }
 const f = R.filter((x) => !x).length; console.log(`\n${R.length - f}/${R.length} checks passed`); process.exit(f ? 1 : 0);

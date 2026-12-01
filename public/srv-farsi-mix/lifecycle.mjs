@@ -33,10 +33,10 @@ export function completionGate(mix) {
   return { ok: true, why: '' };
 }
 const mix0 = mixOf;
-// The four monthly releases: one Female, one Male, one Duet, one All Artists — shown on the Generate step so nobody has to remember which are done.
+// The month's Mix — shown on the Generate step so nobody has to remember whether it is done.
 export function monthSlots(pkgs, monthKey) {
   const rows = F.SRVF_MIX_CATEGORIES.map((c) => ({ id: c.id, label: c.label, pkg: null }));
-  for (const p of pkgs || []) { const m = mixOf(p); if (!m || p.engine !== 'SRV Farsi' || String(p.srvTaskUid || '').startsWith('set-aside:')) continue; if (String(m.key || '').indexOf('fmix_' + monthKey.replace('-', '')) !== 0) continue; const r = rows.find((x) => x.id === m.category); if (r && (!r.pkg || String(p.generatedAt) > String(r.pkg.generatedAt))) r.pkg = p; }
+  for (const p of pkgs || []) { const m = mixOf(p); if (!m || p.engine !== 'SRV Farsi' || String(p.srvTaskUid || '').startsWith('set-aside:')) continue; if (String(m.key || '').indexOf('fmix_' + monthKey.replace('-', '')) !== 0) continue; const r = rows[0]; if (r && (!r.pkg || String(p.generatedAt) > String(r.pkg.generatedAt))) r.pkg = p; }
   return rows;
 }
 const slotsHtml = (host, monthKey) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${monthSlots(host.packages(), monthKey).map((r) => { const m = mixOf(r.pkg); return `<span style="font-size:10px;font-weight:700;padding:4px 9px;border-radius:999px;border:1px solid ${m ? 'rgba(34,197,94,.45)' : 'rgba(255,255,255,.16)'};color:${m ? '#22c55e' : 'var(--dim)'};${mono}">${host.esc(r.label.split(' (')[0])} ${m ? '· ' + F.srvfClock(m.runtimeSec) + (m.validation && m.validation.ok ? '' : ' (too short)') : '· not yet'}</span>`; }).join('')}</div>`;
@@ -57,7 +57,7 @@ const verificationHtml = (host, mix, S) => {
   const fixBtn = plBad ? `<div style="margin-top:8px">${btn('fix-playlist', fixing ? 'Moving…' : 'Move to “Silk Road Voices Mixes” playlist', 'green', fixing || busy ? 'disabled style="opacity:.5;cursor:wait"' : '')}<span style="font-size:10px;color:var(--dim);margin-left:8px">adds it to the Mixes playlist, confirms, then removes it from the individual-song playlist(s); nothing else changes</span></div>` : '';
   return box(`<strong>Independent check on YouTube</strong> — checked <strong>${host.esc(localTime(v.at))}</strong> (${host.esc(agoText(v.at))}), read live from the YouTube API: ${head}${procLine}<div style="margin-top:6px">${rows}</div>${fixBtn}${errHtml}<div style="margin-top:6px">${btnv}</div>`, integrity && !v.error ? '34,197,94' : '245,158,11');
 };
-const headerHtml = (host, task, mix) => mix ? `<div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px;direction:auto">${host.esc(mix.title)}</div><div style="font-size:11px;color:var(--dim);margin-bottom:10px;${mono}">${host.esc((F.srvfCategory(mix.category) || {}).label || '')} · ${host.esc((F.srvfMood(mix.mood) || {}).label || '')} · ${mix.tracks.length} songs · ${F.srvfClock(mix.runtimeSec)} · background ${host.esc(mix.background)}</div>` : '';
+const headerHtml = (host, task, mix) => mix ? `<div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px;direction:auto">${host.esc(mix.title)}</div><div style="font-size:11px;color:var(--dim);margin-bottom:10px;${mono}">${host.esc((F.srvfCategory(mix.category) || {}).label || '')} · ${mix.tracks.length} songs · ${F.srvfClock(mix.runtimeSec)} · background ${host.esc(mix.background)}</div>` : '';
 const tracksHtml = (host, mix) => `<ol style="margin:0 0 10px;padding:0;list-style:none;font-size:11px">${mix.tracks.map((t, i) => { const it = (mix.timeline || F.srvfMixTimeline(mix.tracks).items)[i]; return `<li style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="${mono};color:#c9a84c;min-width:22px">${String(i + 1).padStart(2, '0')}</span><span style="flex:1;direction:auto">${host.esc(t.title)}</span><span style="${mono};color:var(--dim)">${it ? it.timestamp : ''}</span></li>`; }).join('')}</ol>`;
 
 // ── stage HTML (synchronous: the page calls this while rendering the task card; interaction is wired in afterRender) ──
@@ -65,13 +65,13 @@ export function stageHtml(host, task, stage, pkg) {
   const mix = mixOf(pkg); const taskId = String(task.taskId || task.id); const S = st(taskId);
   if (stage === 'generate') {
     return `<div style="padding:14px;background:rgba(201,168,76,.05);border:1px solid rgba(201,168,76,.2);border-radius:10px">
-      <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:4px">🎼 SRV Farsi Mix — choose the Artist category and the Mix mood separately, then pick songs</div>
+      <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:4px">🎼 Silk Road Voices monthly Mix — pick the songs</div>
       <div style="font-size:11px;color:var(--dim);margin-bottom:10px">Songs come only from published SRV Farsi Long songs (never regenerated; the originals are only read). The runtime is simply what your songs add up to (at least two valid songs); the video's tracklist shows each song's Finglish spelling.</div>
       <div id="srvfMixSrv" style="font-size:11px;color:var(--dim);margin-bottom:8px">Checking the server upload…</div>${slotsHtml(host, host.month())}<div data-mix-host="${host.esc(taskId)}" style="min-height:120px"><div style="font-size:11px;color:var(--dim)">Loading the published Long songs…</div></div></div>`;
   }
   if (!mix) return box('This Mix has no saved tracklist yet. Go back to Generate and save the tracklist.', '239,68,68') + `<div>${btn('back-generate', '← Back to Generate', 'ghost')}</div>`;
   const v = F.srvfMixValidate(F.srvfMixTimeline(mix.tracks), { category: mix.category, mood: mix.mood, songs: mix.tracks });
-  const gate = v.ok ? '' : box('⛔ <strong>Blocked:</strong> ' + host.esc(v.problems.join('; ')) + '. It cannot move on until this is fixed.', '239,68,68');
+  const gate = (v.ok || stage === 'done') ? '' : box('⛔ <strong>Blocked:</strong> ' + host.esc(v.problems.join('; ')) + '. It cannot move on until this is fixed.', '239,68,68');
   const warn = v.warnings.length ? box('⚠ ' + host.esc(v.warnings.join(' · ')), '245,158,11') : '';
   if (stage === 'review') return headerHtml(host, task, mix) + tracksHtml(host, mix) + gate + warn + `<div style="display:flex;gap:8px;flex-wrap:wrap">${btn('approve-tracklist', 'Approve tracklist → Build', 'green', v.ok ? '' : 'disabled style="opacity:.4;cursor:not-allowed"')}${btn('edit', '✎ Edit songs / title / background', 'gold')}</div>`;
   if (stage === 'build') {

@@ -94,7 +94,7 @@ await ceo.page.evaluate(() => {
 await sleep(1500);
 const boxText = () => ceo.page.evaluate(() => document.getElementById('imp').innerText);
 check('homepage block: Shorts, Long songs and Mixes are shown separately, missing figures are called missing', /Shorts \(discovery\)/.test(await boxText()) && /5\.2 watch hours/.test(await boxText()) && /no Mix figures/.test(await boxText()));
-check('homepage block is not offered for SRV Farsi', (await ceo.page.evaluate(() => MMMImprove.block('silk_road_voices', {}))) === '');
+check('each business has its own homepage block; Silk Road text never names SRV Studio (CEO order 2026-11-30)', await ceo.page.evaluate(() => { const f = MMMImprove.block('silk_road_voices', {}); return /data-va-improve="silk_road_voices"/.test(f) && !/SRV Studio/.test(f); }));
 await ceo.page.evaluate(() => document.querySelector('#imp [data-va="prepare"]').click()); await sleep(300);
 const draft = await ceo.page.evaluate(() => document.querySelector('#imp [data-va-f="draft"]').value);
 check('the proposed instruction separates analytics from benchmark research and claims no cause', /channel analytics/.test(draft) && /Benchmark findings \(research, not our channel data\)/.test(draft) && /does not show that music, lyrics, thumbnails or visuals caused/.test(draft));

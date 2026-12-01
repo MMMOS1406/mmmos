@@ -10,7 +10,7 @@ const SB = 'https://tldcwvtwjypmwynsklsd.supabase.co'; const CEO_PIN = '914273',
 const MB = Number((process.argv.includes('--mb') ? process.argv[process.argv.indexOf('--mb') + 1] : 600));
 const CH = 'UCfarsiMixTestChannel01';
 // ── synthetic Farsi Longs (every value invented) ──
-const arts = ['Female', 'Male', 'Duet', 'Female', 'Male', 'Duet'];
+const arts = ['Female', 'Female', 'Female', 'Female', 'Female', 'Female'];
 const songs = arts.map((a, i) => ({ id: 'pkg_T' + i, engine: 'SRV Farsi', title: 'آهنگ آزمایشی ' + (i + 1), titleFinglish: 'Ahang-e Azmayeshi ' + (i + 1), artist: a, mood: a + ' — Romantic', contentType: 'LongScript', contentFormat: 'long', isTest: false, _srvLongVideoUrl: '/assets/t' + i + '.webm', _srvYtLongId: 'SRCvid' + String(i).padStart(5, '0'), _srvLongDurationSec: 250 + i * 7, srvPublish: { privacyStatus: 'public' }, generatedAt: '2026-10-1' + i + 'T10:00:00Z' }));
 const yt = createMockYouTube({ channelId: CH, publicVideos: songs.map((s) => s._srvYtLongId) });
 const db = { ceo_auth_config: [{ key: 'ceo_session_secret_production', value: CEO_SECRET }, { key: 'ceo_pin_hash_production', value: sha(CEO_PIN) }], app_settings: [], packages: songs.map((s) => ({ package_id: s.id, engine: 'SRV Farsi', generated_at: s.generatedAt, full_package: JSON.stringify(s) })),
@@ -40,7 +40,7 @@ let r = await call('publish_auth_set_operator_pin', { pin: '482913', ceo_session
 const as = (role, extra = {}) => Object.assign({}, role === 'ceo' ? { ceo_session_token: CEO } : role === 'va' ? { operator_session_token: VA } : {}, extra);
 const op = (role, o, extra = {}) => call('srv_farsi_mix', as(role, { op: o, ...extra }));
 // An APPROVED, saved Mix package that mirrors the request (so each negative test trips only the rule it is about). patch(pkg) may break it on purpose; pkgPatch === null saves no package at all.
-const addPkg = (mixObj, bytes, mime, patch) => { const id = 'pkg_MIX_' + mixObj.key; const fm = { key: mixObj.key, category: mixObj.category || 'all', mood: mixObj.mood || 'romantic', title: mixObj.title, tracks: (mixObj.tracks || []).map((t) => ({ ...t })), build: { at: new Date().toISOString(), bytes, mime: String(mime), durationSec: 800 }, approved: { at: new Date().toISOString(), by: 'admin', title: mixObj.title, description: mixObj.description, tags: mixObj.tags || [] } };
+const addPkg = (mixObj, bytes, mime, patch) => { const id = 'pkg_MIX_' + mixObj.key; const fm = { key: mixObj.key, category: mixObj.category || 'female', mood: mixObj.mood || '', title: mixObj.title, tracks: (mixObj.tracks || []).map((t) => ({ ...t })), build: { at: new Date().toISOString(), bytes, mime: String(mime), durationSec: 800 }, approved: { at: new Date().toISOString(), by: 'admin', title: mixObj.title, description: mixObj.description, tags: mixObj.tags || [] } };
   const pkg = { id, engine: 'SRV Farsi', contentType: 'Mix', contentFormat: 'mix', srvTaskUid: 'srvf_x_1', title: mixObj.title, farsiMix: fm }; if (patch) patch(pkg); const row = { package_id: id, engine: 'SRV Farsi', generated_at: new Date().toISOString(), full_package: JSON.stringify(pkg) }; const i = db.packages.findIndex((x) => x.package_id === id); if (i >= 0) db.packages[i] = row; else db.packages.push(row); return id; };
 const initOp = (role, mixObj, bytes, mime, pkgPatch, extra = {}) => { const packageId = pkgPatch === null ? 'pkg_MIX_none' : addPkg(mixObj, bytes, mime, pkgPatch); return op(role, 'upload_init', { mix: mixObj, packageId, bytes, mime, ...extra }); };
 
@@ -55,7 +55,7 @@ for (const role of ['ceo', 'va']) { r = await op(role, 'status'); ok(`${role}: s
 
 // ── the Mix record the page sends ──
 const tracks = songs.slice(0, 4).map((s) => ({ pkgId: s.id, title: s.title.trim(), youtubeVideoId: s._srvYtLongId, finglish: s.titleFinglish, finglishAuto: false, finglishConfirmed: true, artist: s.artist.toLowerCase() }));
-const mix = (o = {}) => Object.assign({ key: 'fmix_202611_abc123', category: 'all', mood: 'romantic', title: srvfMixTitle('all', 'romantic'), description: 'Top Persian love romantic mix\n0:00 Ahang\n3:20 Ahang 2', tags: ['Top Persian', 'Silk Road Voices'], tracks }, o);
+const mix = (o = {}) => Object.assign({ key: 'fmix_202611_abc123', category: 'female', mood: '', title: srvfMixTitle('female', ''), description: 'Top Persian love romantic mix\n0:00 Ahang\n3:20 Ahang 2', tags: ['Top Persian', 'Silk Road Voices'], tracks }, o);
 const SIZE = MB * 1024 * 1024 + 123_457; // deliberately NOT a multiple of 256 KiB
 r = await initOp('va', mix({ tracks: tracks.slice(0, 1) }), 5_000_000, 'video/webm'); ok('refused: fewer than two songs', r.code === 409 && /at_least_two_songs/.test(JSON.stringify(r.body)), r.body);
 r = await initOp('va', mix({ tracks: [tracks[0], { ...tracks[1], pkgId: 'pkg_nope' }] }), 5_000_000, 'video/webm'); ok('refused: a source song that is not an eligible published Long', r.code === 409 && /source_not_eligible/.test(JSON.stringify(r.body)), r.body);
@@ -237,8 +237,8 @@ const initsBefore = yt.state.initCount; ok('none of those refusals created a You
   ok('…a repeated call for each of the 12 adds nothing (idempotent, one membership each)', idem);
   ok('…and none of the 12 is ever in the romantic/happy, emotional or Shorts playlists', noWrong);
   // the Long and Short routing table is untouched (static check of the shared source)
-  const opsSrc = (await import('node:fs')).readFileSync(new URL('../../api/ops.js', import.meta.url), 'utf8'); const tbl = /const SRV_FARSI_PLAYLISTS = \{([\s\S]*?)\n\};/.exec(opsSrc)[1];
-  ok('Long/Short playlist table unchanged: exactly romantic, happy, emotional, short with their original ids; the Mixes playlist is NOT in it', (tbl.match(/^\s+\w+:/gm) || []).length === 4 && tbl.includes(HAPPY) && tbl.includes(EMO) && tbl.includes(SHORTS) && !tbl.includes(MIXES) && /SRV_FARSI_MIX_PLAYLIST = \{ id: 'PL64rNOGmVdtKqungN55qcnPEDNJwMRZN7', title: 'Silk Road Voices Mixes' \}/.test(opsSrc));
+  const opsSrc = (await import('node:fs')).readFileSync(new URL('../../api/ops.js', import.meta.url), 'utf8'); const std = await import('../../lib/srvFarsiStandard.mjs');
+  ok('the Mixes playlist is separate from the Long and Short playlists', std.SRVF_PLAYLISTS.short.id === SHORTS && Object.keys(std.SRVF_PLAYLISTS).join() === 'long,short' && /SRV_FARSI_MIX_PLAYLIST = \{ id: 'PL64rNOGmVdtKqungN55qcnPEDNJwMRZN7', title: 'Silk Road Voices Mixes' \}/.test(opsSrc));
 
   // B) the real upload + the incident: the video ended up in "Silk Road Voices | Happy Romantic 🌹"
   const mk = mix({ key: 'fmix_202611_fix001' }); let rr = await initOp('va', mk, 3 * 262144, 'video/webm'); const EF = rr.body.entryId; const pr = await op('va', 'upload_chunk', { entryId: EF, mixKey: mk.key, offset: 0, data: Buffer.alloc(3 * 262144, 7).toString('base64') }); const VF = pr.body.youtubeVideoId;
@@ -319,7 +319,7 @@ const initsBefore = yt.state.initCount; ok('none of those refusals created a You
   const base = db.packages.length; const cat = {
     fUnk: mkPkg(101, 'female', 'romantic', { dur: null, ytDur: 240 }), fWrongLabel: mkPkg(102, 'female', 'happy', { dur: 33.8, ytDur: 250 }), fOk: mkPkg(103, 'female', 'emotional', { dur: 260, ytDur: 260 }), fNoYt: mkPkg(104, 'female', 'happy', { noYt: true }),
     mOther: mkPkg(105, 'male', 'romantic', { dur: 250, chan: 'UCsomeOtherChannelId0001', ytDur: 250 }), mPriv: mkPkg(106, 'male', 'happy', { dur: 250, priv: 'private', ytDur: 250 }), mGone: mkPkg(107, 'male', 'emotional', { dur: 250, noVideo: true }), mTest: mkPkg(108, 'male', 'happy', { test: true }),
-    dUnk: mkPkg(109, 'duet', 'happy', { dur: null, ytDur: 300 }), dShortYt: mkPkg(110, 'duet', 'romantic', { dur: null, ytDur: 60 }), dUnl: mkPkg(111, 'duet', 'emotional', { dur: 250, priv: 'unlisted', ytDur: 250 }),
+    dUnk: mkPkg(109, 'female', 'happy', { dur: null, ytDur: 300 }), dShortYt: mkPkg(110, 'duet', 'romantic', { dur: null, ytDur: 60 }), dUnl: mkPkg(111, 'duet', 'emotional', { dur: 250, priv: 'unlisted', ytDur: 250 }),
   };
   const baseSongsEligible = songs.length; // the original 8 test Longs (public on the channel) are eligible too
   const counts = (r) => r.body.counts; const reasonOf = (r, id) => (r.body.songs.find((x) => x.pkgId === 'pkg_C' + id) || {}).reason;
@@ -329,7 +329,7 @@ const initsBefore = yt.state.initCount; ok('none of those refusals created a You
   ok('…a length YouTube reports as under a song (60 s) is too_short; the test package is not counted at all', reasonOf(rr, 110) === 'too_short' && !rr.body.songs.some((x) => x.pkgId === 'pkg_C108' && x.eligible) && cp.male.published === songs.filter((s) => s.artist.toLowerCase() === 'male').length + 3, { male: cp.male });
   const durOf = (id) => rr.body.songs.find((x) => x.pkgId === 'pkg_C' + id); ok('…the duration source is shown: YouTube for the two filled/corrected songs (240 s, 250 s), the package for the rest', durOf(101).durationSec === 240 && durOf(101).durationSource === 'youtube' && durOf(102).durationSec === 250 && durOf(102).durationSource === 'youtube' && durOf(103).durationSource === 'package');
   const femBase = songs.filter((s) => s.artist.toLowerCase() === 'female').length, maleBase = songs.filter((s) => s.artist.toLowerCase() === 'male').length, duetBase = songs.filter((s) => s.artist.toLowerCase() === 'duet').length;
-  ok('counts by artist category are exact: Female ' + (femBase + 3) + ' eligible, Male ' + maleBase + ', Duet ' + (duetBase + 1) + ', All = the sum', cp.female.eligible === femBase + 3 && cp.male.eligible === maleBase && cp.duet.eligible === duetBase + 1 && cp.all.eligible === cp.female.eligible + cp.male.eligible + cp.duet.eligible, { f: cp.female.eligible, m: cp.male.eligible, d: cp.duet.eligible, a: cp.all.eligible, bases: [femBase, maleBase, duetBase] });
+  ok('the catalog summary counts the female voice only (male and duet songs are never offered for a Mix)', cp.female.eligible === femBase + 4 && !(cp.male && cp.male.eligible) && !(cp.duet && cp.duet.eligible), { f: cp.female.eligible, bases: [femBase, maleBase, duetBase] });
   ok('…and each category lists WHY the rest are not eligible', cp.male.reasons.not_found_on_youtube === 2 && cp.male.reasons.not_public_on_youtube === 1 && cp.female.reasons.not_uploaded === 1 && cp.duet.reasons.too_short === 1 && cp.duet.reasons.not_public_on_youtube === 1, { m: cp.male.reasons, f: cp.female.reasons, d: cp.duet.reasons });
   const cl = JSON.parse(ledRow().value).entries.filter((x) => x.kind === 'catalog'); ok('a compact count snapshot is recorded on the ledger (auditable without a session) and is never mistaken for an upload', cl.length === 1 && cl[0].counts.all.eligible === cp.all.eligible && cl[0].relaxed === false);
   for (let i = 0; i < 4; i++) await op('ceo', 'catalog'); ok('only the last 3 snapshots are kept', JSON.parse(ledRow().value).entries.filter((x) => x.kind === 'catalog').length === 3);

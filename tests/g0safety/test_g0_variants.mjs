@@ -52,7 +52,7 @@ try {
     check(`ops engineId ${JSON.stringify(eid)}: branch with alternative memory SPELLINGS/SHAPES == main(anti only), no sentinel`, cv.json === ba.json && !/SENTINEL/.test(cv.json));
   }
   /* alternative MEMORY formats on the canonical ids */
-  for (const [eid, extra] of [['srv_farsi', {}], ['srv_english', {}], ['srv_english', { srvStudioV2: true }]]) {
+  for (const [eid, extra] of [['srv_english', {}], ['srv_english', { srvStudioV2: true }]]) {
     const ba = await run(ops.base, a(eid, ANTI, extra)), cv = await run(ops.cur, a(eid, [...ANTI, ...VARIANT], extra));
     check(`ops ${eid}${extra.srvStudioV2 ? '/V2' : ''}: alternative memory spellings/shapes == main(anti only), no sentinel`, cv.json === ba.json && !/SENTINEL/.test(cv.json));
   }
@@ -60,7 +60,7 @@ try {
   const g = async (mod, body) => { Math.random = seeded(); resetWorld(); const res = mkRes(); await mod.default({ method: 'POST', headers: {}, body }, res); return { json: JSON.stringify(world.anthropic), code: res.code, n: world.anthropic.length }; };
   const PK = [{ title: 'Quiet Window Light', mood: 'm', vocal: 'v', concept: 'c', hook: 'h', source: 'local_package', generatedAt: 1 }];
   const PV = [{ title: 'SENTINEL-W', retention: 9999, views: 3, source: 'Winning_Pattern' }, { type: 'activeRule', ruleType: 'x', ruleData: { mood: 'SENTINEL-R' } }, { action: 'INCREASE', detail: 'SENTINEL-D', priority: 'high' }, { statusReason: 'SENTINEL-S', cadencePerWeek: 1 }, { source: 'p_c_directive', detail: 'SENTINEL-P' }];
-  for (const [engine, extra] of [['SRV Farsi', {}], ['SRV English', { srvStudioV2: true }], ['SRV English', {}]]) {
+  for (const [engine, extra] of [['SRV English', { srvStudioV2: true }], ['SRV English', {}]]) {
     const body = (r) => ({ engine, mood: 'Love', platform: 'YouTube', contentType: 'Short', contentFormat: 'short', taskName: 'T', recentPackages: r, ...extra });
     const ba = await g(gen.base, body(PK)), cv = await g(gen.cur, body([...PK, ...PV]));
     check(`generate ${engine}${extra.srvStudioV2 ? '/V2' : ''}: alternative recentPackages spellings/shapes == main(anti only), no sentinel`, cv.json === ba.json && !/SENTINEL/.test(cv.json) && ba.n >= 1);

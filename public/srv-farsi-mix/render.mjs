@@ -77,7 +77,7 @@ export async function renderFarsiMix({ tracks, analysis, tl, mix, covers, bgCove
   }
   const blob = new Blob(chunks, { type: mime.split(';')[0] });
   const tc = document.createElement('canvas'); tc.width = 1280; tc.height = 720; const cv = covers[(mix.thumbCover && mix.thumbCover.pkgId) || tracks[0].pkgId] || covers[tracks[0].pkgId];
-  drawMixThumbnail(tc.getContext('2d'), { background: mix.thumbBackground || 'night-gold', categoryLabel: (F.srvfCategory(mix.category) || {}).short || (F.srvfCategory(mix.category) || {}).label, moodLabel: (F.srvfMood(mix.mood) || {}).label, titleFa: (F.srvfMood(mix.mood) || {}).fa, tracks: tl.items, cover: cv ? { img: images.covers[tracks.findIndex((t) => covers[t.pkgId] === cv)].img, focus: cv.focus, published: !!cv.published } : null, runtimeLabel: Math.round(duration / 60) + ' MIN' });
+  drawMixThumbnail(tc.getContext('2d'), { background: mix.thumbBackground || 'night-gold', moodLabel: 'Deep House Mix', titleFa: 'گلچین دیپ هاوس فارسی', tracks: tl.items, cover: cv ? { img: images.covers[tracks.findIndex((t) => covers[t.pkgId] === cv)].img, focus: cv.focus, published: !!cv.published } : null, runtimeLabel: Math.round(duration / 60) + ' MIN' });
   const thumbBlob = await new Promise((r) => tc.toBlob(r, 'image/jpeg', 0.92));
   return { blob, mime, thumbBlob, stats: { sample: !!previewSample, version: SRVF_RENDER_VERSION, width: cfg.width, height: cfg.height, fps, durationSec: +duration.toFixed(2), sizeBytes: blob.size, slowFrames: slow, frames: frame, peakDecodedSongs: peakSongs, songs: tracks.length, chapters: tl.items.map((x) => ({ at: x.timestamp, title: x.title })) } };
 }

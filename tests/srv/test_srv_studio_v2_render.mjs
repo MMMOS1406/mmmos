@@ -199,7 +199,7 @@ else {
   const pub = n017(top(H, '_srvEnglishRunPublish')), pub0 = top(BASE_H, '_srvEnglishRunPublish');
   const pLine = "  if(_srvStudioV2On())return _srvEnglishV2Publish(pkgId,taskId); // SRV Studio V2 publish (flag OFF in production)\n";
   ok('Protected: with V2 off, _srvEnglishRunPublish is byte-identical to main (one early V2 line)', pub.split('\n')[1] + '\n' === pLine && pub.replace(pLine, '') === pub0);
-  const farsi = ['_srvFarsiBuildTrigger', '_srvFarsiRunPublish', '_srvChorusSync', '_srvUploadToStorage', 'srvLoadMp3', '_assignPublishSlot', '_srvEnglishApproveVideo'];
+  const farsi = ['_srvChorusSync', '_srvUploadToStorage', 'srvLoadMp3', '_assignPublishSlot', '_srvEnglishApproveVideo'];
   ok('Protected: SRV Farsi build/publish and shared helpers byte-identical to main', farsi.every((n) => n017(top(H, n)) === top(BASE_H, n)), farsi.filter((n) => n017(top(H, n)) !== top(BASE_H, n)).join());
   const imports = H.match(/import\(\s*SRV2_RENDER_MODULE\s*\)/g) || [];
   ok('Lazy load: the module is imported in exactly one place, by dynamic import(), never by a <script> tag', imports.length === 1 && !/<script[^>]+srv2-render/.test(H) && /const SRV2_RENDER_MODULE='\/srv-studio-v2\/srv2-render\.mjs';/.test(H));

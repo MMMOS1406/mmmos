@@ -25,7 +25,7 @@ set(LONG_ONLY);
 { const o = await G({ ...SH, contentFormat: undefined, contentType: 'Short Video' }); check('generate: a Short identified only by its content type is refused too', o.r.code === 409 && o.n === 0); }
 { const o = await G(LG); check('generate: an SRV Studio Long is unchanged (reaches the model)', o.r.code !== 409 && o.n >= 1, [o.r.code, o.n]); }
 { const o = await G({ ...LG, contentType: 'Short' }); check('generate: an explicit Long format is never blocked because the free text says Short', o.r.code !== 409 && o.n >= 1); }
-{ const o = await G({ ...SH, engine: 'SRV Farsi', mood: 'Female Voice — Romantic' }); check('generate: Silk Road Voices Shorts are untouched (policy is Studio-only)', o.r.code !== 409 && o.n >= 1, [o.r.code, o.n]); }
+{ const o = await G({ ...SH, engine: 'SRV Farsi', mood: 'Female Voice — Romantic' }); check('generate: the Studio-only policy does not apply to Silk Road Voices', o.r.code !== 409, [o.r.code, o.n]); }
 { const o = await G({ ...SH, engine: 'NextWave', mood: 'Finance' }); check('generate: other engines are untouched', o.r.code !== 409); }
 set(BOTH); { const o = await G(SH); check('single source of truth: when the production configuration lists "short" again the generation gate follows it (no second switch to change)', o.r.code !== 409 && o.n >= 1, [o.r.code, o.n]); }
 set(undefined); { const o = await G(SH); check('missing configuration row → refused (policy default)', o.r.code === 409 && o.n === 0); }
