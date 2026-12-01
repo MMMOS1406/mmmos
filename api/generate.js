@@ -9,6 +9,9 @@ import { generateFactPackets, factPacketToPromptBlock } from '../lib/nextwaveV2F
 import { srvStudioV2FlagEnabled, SRV_STUDIO_V2_SYSTEM, buildSrvStudioV2UserPrompt, parseSrvStudioV2Reply, finalizeSrvStudioV2Package } from '../lib/srvStudioV2Music.mjs';
 // Silk Road Voices songwriter — the ONE place a Silk Road Voices package is written (CEO order 2026-11-30); there is no fallback prompt.
 import { srvfHandle } from '../lib/srvFarsiSongwriter.mjs';
+import { modelRequest, modelReply, providerFailureCode, providerFailureMessage } from '../lib/modelRequest.mjs';
+// SRV Studio's own model setting (claude-sonnet-4-5 was retired on 2026-11-30).
+const SRV_STUDIO_MODEL = 'claude-sonnet-5-5';
 import { studioShortGate } from '../lib/srvStudioPolicy.mjs'; // SRV Studio is Long-only: new Shorts are not generated
 import { stripLearningInputs } from '../lib/generationInputs.mjs'; // G0/C4 — legacy learning inputs never reach SRV music generation
 
@@ -473,22 +476,26 @@ Return valid JSON only. No markdown. No backticks. No extra text.`;
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
       },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 4000,
-        system: template.prompt,
-        messages: [{ role: 'user', content: userPrompt }],
-      }),
+      body: JSON.stringify(engine === 'SRV English'
+        ? modelRequest({ model: SRV_STUDIO_MODEL, maxTokens: 6000, system: template.prompt, user: userPrompt })
+        : {
+          model: 'claude-sonnet-4-5',
+          max_tokens: 4000,
+          system: template.prompt,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
     });
 
     if (!response.ok) {
       const err = await response.text();
       console.error('[v11.7] Claude API error:', response.status, err.slice(0, 200));
-      return res.status(502).json({ error: 'Claude API error', detail: err });
+      return res.status(502).json(engine === 'SRV English'
+        ? { error: providerFailureMessage(response.status, err), code: providerFailureCode(response.status), detail: err }
+        : { error: 'Claude API error', detail: err });
     }
 
     const data = await response.json();
-    const rawText = data.content?.[0]?.text || '';
+    const rawText = engine === 'SRV English' ? modelReply(data).text : data.content?.[0]?.text || '';
     const cleaned = rawText.replace(/```json\n?|```\n?/g, '').trim();
 
     let pkg;
@@ -582,17 +589,17 @@ async function srvStudioV2Generate(req, res, { apiKey, mood, contentFormat, task
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5', max_tokens: 4000, system: SRV_STUDIO_V2_SYSTEM,
-        messages: [{ role: 'user', content: buildSrvStudioV2UserPrompt({ isLong, mode: mood, avoidText: avoidList, taskName }) }],
-      }),
+      body: JSON.stringify(modelRequest({ model: SRV_STUDIO_MODEL, maxTokens: 6000, system: SRV_STUDIO_V2_SYSTEM,
+        user: buildSrvStudioV2UserPrompt({ isLong, mode: mood, avoidText: avoidList, taskName }) })),
     });
     if (!response.ok) {
       const err = await response.text();
-      return res.status(502).json({ error: 'Claude API error', detail: err });
+      return res.status(502).json({ error: providerFailureMessage(response.status, err), code: providerFailureCode(response.status), detail: err });
     }
     const data = await response.json();
-    const raw = parseSrvStudioV2Reply((data.content || []).map(b => b.text || '').join(''));
+    const reply = modelReply(data);
+    if (reply.problem) return res.status(502).json({ error: 'The songwriter reply was ' + (reply.problem === 'declined' ? 'declined' : reply.problem === 'cut_off' ? 'cut off' : 'empty') + '. Try again.', code: reply.problem === 'declined' ? 'model_declined' : 'model_temporary_failure' });
+    const raw = parseSrvStudioV2Reply(reply.text);
     if (!raw) return res.status(502).json({ error: 'JSON parse failed' });
     const { pkg } = finalizeSrvStudioV2Package(raw, { isLong, mode: mood, recentTitles });
     return res.status(200).json({ success: true, engineType: 'suno', package: pkg });
