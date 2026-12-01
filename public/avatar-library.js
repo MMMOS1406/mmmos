@@ -1,6 +1,6 @@
 /* MMMOS — SRV avatar library manager (CEO order 2026-11-11).
  *
- * Authorized CEO/Admin and VA users add, upload, select, replace and remove avatar photos. SRV Farsi (Female / Male / Duet) and SRV English (Female only) keep SEPARATE libraries.
+ * Authorized CEO/Admin and VA users add, upload, select, replace and remove avatar photos. SRV Farsi and SRV English (one female artist each) keep SEPARATE libraries.
  * The built-in avatars stay where they are (public/assets). A server-held registry (action srv_avatar_*, CEO or VA session only) adds uploaded avatars and records
  * removals/renames. This file (1) loads that registry and applies it IN PLACE to the lists the existing screens already read —
  *   ENGINES_CONFIG.srv_farsi.avatarLibrary[artist]  (Generate/Build/Rebuild, the cover picker, the rotation)  and  SRV_STUDIO_V2_AVATARS (SRV English rotation)
@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   if (window.AvatarLibrary) return;
-  var ARTISTS = { srv_farsi: ['female', 'male', 'duet'], srv_english: ['female'] };
+  var ARTISTS = { srv_farsi: ['female'], srv_english: ['female'] };
   var NAMES = { srv_farsi: 'SRV Farsi', srv_english: 'SRV English' };
   var S = { reg: { srv_farsi: null, srv_english: null }, builtins: null, limits: { minWidth: 1280, minHeight: 720, maxImageBytes: 3000000 }, loadedAt: 0, loading: null, ui: {} };
   var MOODS = ['emotional', 'romantic', 'hopeful'];
@@ -42,7 +42,7 @@
         var o = reg.overrides[b.id] || {}; if (o.status === 'removed') return;
         var e = Object.assign({}, b); if (o.focus) { e.fx = o.focus.fx; e.fy = o.focus.fy; e.fw = o.focus.fw; } if (o.label) e.label = o.label; eff.push(e);
       });
-      reg.items.filter(function (x) { return x.artist === a && x.status !== 'removed'; }).forEach(function (x) { eff.push({ id: x.id, src: x.src, thumb: x.thumb, fx: x.fx, fy: x.fy, fw: x.fw, label: x.label, uploaded: true }); });
+      reg.items.filter(function (x) { return x.artist === a && x.status !== 'removed'; }).forEach(function (x) { eff.push({ id: x.id, src: x.src, thumb: x.thumb, fx: x.fx, fy: x.fy, fw: x.fw, label: x.label, uploaded: true, rotation: x.rotation !== false }); });
       if (!eff.length) eff = BASE_FARSI[a].map(function (b) { return Object.assign({}, b); });    // never leave a group empty
       lib[a].length = 0; eff.forEach(function (e) { lib[a].push(e); });
     });
@@ -158,22 +158,21 @@
   function cardHtml(business, g, c) {
     var n = usage(c.id), idx = (business === 'srv_farsi' && !c.removed) ? ENGINES_CONFIG.filter(function (e) { return e.id === 'srv_farsi'; })[0].avatarLibrary[g.artist].map(function (x) { return x.id; }).indexOf(c.id) : -1;
     return '<div class="card' + (c.removed ? ' off' : '') + '"><img loading="lazy" src="' + esc(c.thumb) + '" alt=""><div class="meta"><b>' + esc(c.label) + '</b><br>' + (c.uploaded ? '<span class="tag up">Uploaded</span>' : '<span class="tag">Built-in</span>') +
-      (c.removed ? '<span class="tag rm">Removed</span>' : (c.held ? '<span class="tag">Held alternate</span>' : '<span class="tag">In library</span>' + (business === 'srv_english' && c.uploaded ? (c.outOfRotation ? '<span class="tag">Chosen by hand only</span>' : '<span class="tag">In rotation</span>') : ''))) + '<br><span style="color:var(--dim)">' + (n ? 'Used by ' + n + ' package' + (n > 1 ? 's' : '') + '/task' + (n > 1 ? 's' : '') : 'Not used yet') + '</span></div>' +
+      (c.removed ? '<span class="tag rm">Removed</span>' : (c.held ? '<span class="tag">Held alternate</span>' : '<span class="tag">In library</span>' + (c.uploaded ? (c.outOfRotation ? '<span class="tag">Chosen by hand only</span>' : '<span class="tag">In rotation</span>') : ''))) + '<br><span style="color:var(--dim)">' + (n ? 'Used by ' + n + ' package' + (n > 1 ? 's' : '') + '/task' + (n > 1 ? 's' : '') : 'Not used yet') + '</span></div>' +
       (c.held ? '' : (c.removed ? '<button data-avl="restore" data-id="' + esc(c.id) + '">Restore</button>' :
-        (business === 'srv_english' && c.uploaded ? (!c.outOfRotation ? '<button data-avl="rotation_off" data-id="' + esc(c.id) + '">Take out of rotation</button>' : (role() === 'admin' ? '<button data-avl="rotation_on" data-id="' + esc(c.id) + '">Add to rotation</button>' : '')) : '') + '<button data-avl="remove" data-id="' + esc(c.id) + '" class="danger">Remove</button>' + '<button data-avl="rename" data-id="' + esc(c.id) + '">Rename</button>' +
+        (c.uploaded ? (!c.outOfRotation ? '<button data-avl="rotation_off" data-id="' + esc(c.id) + '">Take out of rotation</button>' : (role() === 'admin' ? '<button data-avl="rotation_on" data-id="' + esc(c.id) + '">Add to rotation</button>' : '')) : '') + '<button data-avl="remove" data-id="' + esc(c.id) + '" class="danger">Remove</button>' + '<button data-avl="rename" data-id="' + esc(c.id) + '">Rename</button>' +
         (c.uploaded ? '<button data-avl="replace" data-id="' + esc(c.id) + '" data-art="' + esc(g.artist) + '"' + (n ? ' disabled title="Used by packages or tasks — add a new avatar instead"' : '') + '>Replace image</button>' : '') +
         (idx >= 0 ? '<button data-avl="next" data-id="' + esc(c.id) + '" data-art="' + esc(g.artist) + '" data-idx="' + idx + '">Use next</button>' : ''))) + '</div>';
   }
   function render(el, business) {
     css(); var G = groups(business), U = S.ui[business] || (S.ui[business] = { fx: 0.5, fy: 0.35, fw: business === 'srv_farsi' ? 0.2 : 0.17 });
     var farsi = business === 'srv_farsi';
-    el.innerHTML = '<div class="avl" data-business="' + business + '"><div class="note">' + (farsi ? 'SRV Farsi avatars, one library per artist (Female / Male / Duet). Shorts and Longs share them: the build picks the next one in rotation unless a cover is chosen for that task.' : 'SRV English avatars (Female artist only). New productions pick from the images in rotation. A newly uploaded image can be chosen for a production at once but stays out of the automatic rotation until the CEO adds it.') +
+    el.innerHTML = '<div class="avl" data-business="' + business + '"><div class="note">' + (farsi ? 'Silk Road Voices images of its one female artist. Shorts and Longs share them: the build picks the next one in rotation unless an image is chosen for that task. A newly uploaded image can be chosen at once but stays out of the automatic rotation until the CEO adds it.' : 'SRV English avatars (Female artist only). New productions pick from the images in rotation. A newly uploaded image can be chosen for a production at once but stays out of the automatic rotation until the CEO adds it.') +
       ' <b>Remove</b> hides an image from selection and rotation; packages that already use it keep working and it can be restored — files are never deleted.</div>' +
-      G.map(function (g) { var act = g.cards.filter(function (c) { return !c.removed && !c.held; }).length; return '<h3>' + (farsi ? esc(g.artist) + ' avatars' : 'Female avatars') + ' — ' + act + ' active</h3><div class="grid">' + g.cards.map(function (c) { return cardHtml(business, g, c); }).join('') + '</div>'; }).join('') +
-      '<h3>Add or upload an avatar</h3><div class="up-box" id="avlUp"><div class="note">JPEG or PNG, 16:9 landscape, at least ' + S.limits.minWidth + '×' + S.limits.minHeight + ' px. Click the face(s) in the preview and set how wide they are — the Short crop is framed on it' + (farsi ? ' (for a duet, set the width to cover both faces)' : '') + '.</div>' +
+      G.map(function (g) { var act = g.cards.filter(function (c) { return !c.removed && !c.held; }).length; return '<h3>' + 'Female avatars' + ' — ' + act + ' active</h3><div class="grid">' + g.cards.map(function (c) { return cardHtml(business, g, c); }).join('') + '</div>'; }).join('') +
+      '<h3>Add or upload an avatar</h3><div class="up-box" id="avlUp"><div class="note">JPEG or PNG, 16:9 landscape, at least ' + S.limits.minWidth + '×' + S.limits.minHeight + ' px. Click the face(s) in the preview and set how wide they are — the Short crop is framed on it' + '.</div>' +
       '<input type="file" id="avlFile" accept="image/jpeg,image/png"><div id="avlPrevWrap"></div>' +
-      (farsi ? '<label>ARTIST</label><select id="avlArtist"><option value="female">Female</option><option value="male">Male</option><option value="duet">Duet</option></select>' : '') +
-      '<label>NAME (OPTIONAL)</label><input type="text" id="avlLabel" maxlength="80" placeholder="e.g. Golden hour portrait"><div id="avlReplaceNote" class="note" style="margin-top:6px"></div>' +
+            '<label>NAME (OPTIONAL)</label><input type="text" id="avlLabel" maxlength="80" placeholder="e.g. Golden hour portrait"><div id="avlReplaceNote" class="note" style="margin-top:6px"></div>' +
       '<div style="margin-top:10px"><button id="avlGo" disabled>Upload to the ' + esc(NAMES[business]) + ' library</button> <button id="avlCancel" style="display:none">Cancel replace</button></div><div class="msg" id="avlMsg"></div></div></div>';
     wire(el, business, U);
   }

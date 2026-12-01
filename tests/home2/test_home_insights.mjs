@@ -63,7 +63,7 @@ check('three formats: no summary or caveat still says SRV Studio is Long-only', 
 check('three formats: Long, Short and Mix figures are reported separately with watch hours', c.formats && c.formats.long.watch_hours === 5.2 && c.formats.short.watch_hours === 7.6 && c.formats.long.views === 237 && c.formats.short.views === 3995, JSON.stringify(c.formats));
 check('the card carries the three-format policy note', c.policy && c.policy.long_only === false && /Shorts \(discovery\), Long songs and Mixes/.test(c.policy.note), JSON.stringify(c.policy));
 const F = buildHomeCard({ business: 'silk_road_voices', name: 'F', dash: studioDash(), rows: [], counters: { subscribers: 18, history: [] }, pipeline: null, nowMs: NOW });
-check('the format policy note applies to SRV Studio only (policy table)', Object.keys(POLICY).join() === 'srv_studio' && F.policy === null);
+check('each music business has its own format policy note', Object.keys(POLICY).join() === 'silk_road_voices,srv_studio' && /female Persian Deep House/.test(F.policy.note) && !/Studio/.test(F.policy.note));
 // low-sample handling
 const rows = [{ video_id: 'v1', title: 'One view', published_at: '2026-11-01T00:00:00Z', view_count: 1 }, { video_id: 'v2', title: 'Two', published_at: '2026-11-02T00:00:00Z', view_count: 2 }, { video_id: 'v3', title: 'Three', published_at: '2026-11-03T00:00:00Z', view_count: 3 }, { video_id: 'v4', title: 'Big', published_at: '2026-11-01T00:00:00Z', view_count: 900 }];
 c = buildHomeCard({ business: 'b', name: 'B', dash: mk(), rows, counters: { subscribers: 1, history: [] }, pipeline: null, nowMs: NOW });

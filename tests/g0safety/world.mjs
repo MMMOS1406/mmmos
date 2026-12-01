@@ -59,7 +59,15 @@ export const baselineFiles = [];
 export const G0_BASE_REF = process.env.G0_BASE_REF || '41af6d7';
 export async function loadPair(rel, ref = G0_BASE_REF) {   // returns { base, cur } modules: the pinned-ref version and this branch's version of api/<rel>
   const baseFile = path.join(repo, 'api', path.dirname(rel), '.baseline_g0_' + String(ref).slice(0, 7) + '_' + path.basename(rel));
-  fs.writeFileSync(baseFile, execFileSync('git', ['show', ref + ':api/' + rel], { cwd: repo, maxBuffer: 256 * 1024 * 1024 })); baselineFiles.push(baseFile);
+  let src = execFileSync('git', ['show', ref + ':api/' + rel], { cwd: repo, maxBuffer: 256 * 1024 * 1024 }).toString('utf8');
+  // a library the pinned version imported and a later order removed is restored beside the others for the comparison only
+  for (const m of [...src.matchAll(/'(\.\.\/lib\/([\w.-]+\.mjs))'/g)]) {
+    if (fs.existsSync(path.join(repo, 'lib', m[2]))) continue;
+    const stand = path.join(repo, 'lib', '.baseline_g0_' + String(ref).slice(0, 7) + '_' + m[2]);
+    fs.writeFileSync(stand, execFileSync('git', ['show', ref + ':lib/' + m[2]], { cwd: repo })); baselineFiles.push(stand);
+    src = src.replaceAll("'" + m[1] + "'", "'../lib/" + path.basename(stand) + "'");
+  }
+  fs.writeFileSync(baseFile, src); baselineFiles.push(baseFile);
   return { base: await load(baseFile), cur: await load(path.join(repo, 'api', rel)) };
 }
 export const cleanup = () => { for (const f of baselineFiles) try { fs.unlinkSync(f); } catch (_) {} };

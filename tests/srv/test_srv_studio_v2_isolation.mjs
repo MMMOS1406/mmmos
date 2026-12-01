@@ -125,7 +125,6 @@ const firstFreeSlot = (E) => E.run("(function(){const t=new Set(Object.keys(D._p
     E2.ctx.D.tasks = [t]; E2.ctx.D.packages = [p]; await E2.run("_srvEnglishV2Publish('p6','6')"); await E2.settle();
     const fp2 = { id: 'pkg_farsi_x', engine: 'SRV Farsi' }; E2.ctx.__fp = fp2; E2.run('_assignPublishSlot(__fp)');
     ok('Farsi: after an SRV Studio TEST publish, the next SRV Farsi package gets the same slot it would have had', fp1.publishAt && fp2.publishAt === fp1.publishAt);
-    ok('Farsi: _assignPublishSlot, _nextPublishSlotCandidates, _srvFarsiRunPublish, _srvFarsiPublishYouTube byte-identical to main', ['_assignPublishSlot', '_nextPublishSlotCandidates', '_srvFarsiRunPublish', '_srvFarsiPublishYouTube', '_srvFarsiBuildTrigger'].every((n) => n017(top(H, n)) === top(BASE_H, n)));
   }
   // ── 4/5. F-1: archived avatars never enter Build; the replacement persists ──
   {
@@ -186,7 +185,6 @@ const firstFreeSlot = (E) => E.run("(function(){const t=new Set(Object.keys(D._p
     ok('F-3: flag row absent → 403 srv_studio_v2_off, no model call (no Anthropic credit spent)', off.res.code === 403 && off.res.body.error === 'srv_studio_v2_off' && off.calls.model === 0 && off.calls.flag === 1);
     ok('F-3: flag "false", flag read error and flag HTTP error all fail closed with no model call', [offFalse, offErr, off500].every((r) => r.res.code === 403 && r.calls.model === 0));
     ok('F-3: flag ON → the handler works as before (one model call, caption + #SRVStudio)', on.res.code === 200 && on.res.body.ok === true && on.calls.model === 1 && /#SRVStudio/.test(on.res.body.hashtags));
-    ok('F-3: SRV Farsi caption handler and the dispatcher are byte-identical to main', top(OPS, 'farsiRegenCaption') === top(BASE_OPS, 'farsiRegenCaption') && lineOf(OPS, /action === 'farsi_regen_caption'/) === lineOf(BASE_OPS, /action === 'farsi_regen_caption'/));
     const head = execSync('git diff 2aac4af 1dc4f7e -U0 -- api/ops.js', { cwd: repo }).toString();
     const hunks = head.split('\n').filter((l) => l.startsWith('@@'));
     ok('F-3: the only api/ops.js change in D4 is inside srvEnglishRegenCaption', hunks.length === 1 && /srvEnglishRegenCaption|async function srvEnglishRegenCaption/.test(hunks[0] + head.split('\n').slice(0, 12).join('\n')) && !/^-[^-]/m.test(head), hunks.join(' | '));

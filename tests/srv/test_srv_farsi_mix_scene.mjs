@@ -19,7 +19,7 @@ const f0 = frame(5);
 
 const px = (c) => +(c.font.match(/(\d+)px/) || [0, 0])[1];
 const isFaCaption = (c) => /^800 \d+px/.test(c.font) && ARABIC.test(c.text) && c.text !== title.split('|')[1].trim();
-ok('header label is TOP PERSIAN (not SRV FARSI), no "SRV Farsi" prefix, the mood heading is drawn', f0.some((c) => c.text === 'TOP PERSIAN') && !f0.some((c) => /SRV FARSI —|^SRV FARSI$/.test(c.text)) && f0.some((c) => c.text === 'LOVE ROMANTIC MIX'), f0.slice(0, 6).map((c) => c.text));
+ok('header label is TOP PERSIAN (not SRV FARSI), no "SRV Farsi" prefix, the mix heading is drawn', f0.some((c) => c.text === 'TOP PERSIAN') && !f0.some((c) => /SRV FARSI —|^SRV FARSI$/.test(c.text)) && f0.some((c) => /PERSIAN DEEP HOUSE MIX|LOVE ROMANTIC MIX/.test(c.text)), f0.slice(0, 6).map((c) => c.text));
 ok('exactly ONE song title is on the cover: the Persian title of song 1 (large), with its Latin title under it, plus the channel name — and the heading subtitle', f0.filter(isFaCaption).length === 1 && f0.filter(isFaCaption)[0].text === fa[0] && f0.filter((c) => c.text === finglish[0].toUpperCase() && /^600 /.test(c.font)).length === 1 && f0.filter((c) => c.text === 'SILK ROAD VOICES').length >= 1, f0.filter(isFaCaption).map((c) => c.text));
 const faY = f0.filter(isFaCaption)[0].y, latY = f0.filter((c) => c.text === finglish[0].toUpperCase() && /^600 /.test(c.font))[0].y;
 ok('the Persian title sits ABOVE its Latin title, both at the bottom of the cover tile (tile 180-820)', faY < latY && latY > 640 && latY < 820 && faY > 560, { faY, latY });

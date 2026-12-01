@@ -39,7 +39,7 @@ check('root cause is NOT claimed: label ROOT CAUSE NOT YET ESTABLISHED because e
 check('every experiment has owner, review date, success measure and the authorization it needs', D.categories.filter((c) => c.experiment).every((c) => c.experiment.owner && /^\d{4}-\d\d-\d\d$/.test(c.experiment.review_by) && c.experiment.success && c.experiment.needs));
 check('next test is single, prioritised, and starts with a diagnostic (no creative change first)', D.next_test && D.next_test.category === 'distribution' && /no creative change/i.test(D.next_test.text));
 check('creative experiments require CEO approval and keep music/artist/mood fixed', /CEO approval/.test(K('retention').experiment.text) && /music, artist and mood/.test(K('retention').experiment.text + K('packaging').experiment.text));
-check('policy text for Silk Road Voices preserves Creative V2 and artist/mood policies', /Creative V2/.test(D.policy) && /artist\/mood/.test(D.policy));
+check('policy text for Silk Road Voices states the female Persian Deep House direction', /female voice, Persian Deep House/.test(D.policy));
 check('likes/comments are reported as collected lifetime counts', D.engagement && D.engagement.likes_per_1000 > 0 && /lifetime/.test(D.engagement.basis));
 check('data plan separates "no authorization" items from collector changes that need CEO authorization', DATA_PLAN.some((p) => /No authorization/.test(p.auth)) && DATA_PLAN.filter((p) => /collector change|creates a job/.test(p.auth)).length >= 4 && DATA_PLAN.some((p) => p.id === 'C3' && /channel_reach_basic_a1/.test(p.now)));
 // unvalidated classification falls back to all curves, stated

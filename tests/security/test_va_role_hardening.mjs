@@ -96,8 +96,8 @@ r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_s
 check('REGRESSION select=value with no key filter for the VA: refused by policy, nothing returned', r.code === 403 && !/111111|66666|plaid-item|NW4|AI3/.test(r.text || JSON.stringify(r.body)));
 const unl = filterSettingsRows('operator', [{ value: JSON.stringify(STATE) }], { stateKey: STATE_KEY, packagesBackupKey: 'mmm_packages_backup' });
 check('UNIT defence in depth: an UNLABELED row with the shape of the shared state is projected even with no requested key', !/111111|66666|plaid-item|NW4|AI3/.test(JSON.stringify(unl)) && JSON.parse(unl[0].value).tasks.every((t) => ['SRV Farsi', 'SRV English'].includes(t.engine)));
-dbRows = [{ value: JSON.stringify({ srv_farsi_flag: 'on' }), key: 'srv_farsi_creative_v2' }];
-r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.srv_farsi_creative_v2&select=value' });
+dbRows = [{ value: JSON.stringify({ srv_farsi_flag: 'on' }), key: 'srv_farsi_retain_original_audio' }];
+r = await proxy({ operator_session_token: opTok }, { method: 'GET', path: 'app_settings?key=eq.srv_farsi_retain_original_audio&select=value' });
 check('REGRESSION a non-state row (small settings value) is returned unchanged to the VA', r.code === 200 && JSON.parse(JSON.parse(r.text)[0].value).srv_farsi_flag === 'on');
 r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' }); dbRows = [{ value: JSON.stringify(STATE), key: STATE_KEY }];
 r = await proxy({ ceo_session_token: ceoTok }, { method: 'GET', path: 'app_settings?key=eq.' + STATE_KEY + '&select=value' });

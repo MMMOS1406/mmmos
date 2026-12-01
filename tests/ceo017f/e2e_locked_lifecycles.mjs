@@ -40,7 +40,7 @@ try {
     }
     if (role === 'va') {
       const b = await snap(); const x = await page.evaluate(async () => { const g = async (k) => { const r = await fetch(SUPABASE_URL + '/rest/v1/app_settings?key=eq.' + k + '&select=value'); return r.status; }; return { creative: await g('srv_farsi_creative_v2'), retain: await g('srv_farsi_retain_original_audio'), mixLedger: await g('srv_farsi_mix_ledger'), ceoKey: await g('ceo_auth_config'), state: await g('mmm_finance_v118') }; });
-      check('VA settings reads: Creative V2 flag, the retention switch and the shared state are readable; the Mix ledger and CEO keys are not', x.creative === 200 && x.retain === 200 && x.state === 200 && x.mixLedger === 403 && x.ceoKey === 403, JSON.stringify(x));
+      check('VA settings reads: the retention switch and the shared state are readable; the removed Creative V2 flag, the Mix ledger and CEO keys are not', x.creative === 403 && x.retain === 200 && x.state === 200 && x.mixLedger === 403 && x.ceoKey === 403, JSON.stringify(x));
       void b;
     }
     await page.close();

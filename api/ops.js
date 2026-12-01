@@ -47,6 +47,7 @@ import { acquire as _cronLockAcquire, release as _cronLockRelease, captureOutcom
 import { srv2RunPilotUpload, srv2RunVaUpload, srv2RunRetitleJob, srv2RunProductionUpload, srv2CompareUpload } from '../lib/srvStudioV2Pilot.mjs'; // SRV Studio V2 (E3 pilot; 023 VA allowance + one-time retitle), server-enforced
 import { srv2EnsurePlaylist, srv2RunPlaylistSync, srv2YouTubeAdapter } from '../lib/srvStudioV2Playlists.mjs'; // SRV-STUDIO-V2-030 SRV Studio playlists (verified IDs only)
 import { srv2RunMixOp, srv2MixYouTubeAdapter } from '../lib/srvStudioV2MixServer.mjs'; // SRV-STUDIO-V2-033 Monthly Mix (off unless app_settings.srv_studio_v2_mix is enabled)
+import { srvfPlaylistTargets, srvfCompareUpload, SRVF_PLAYLISTS } from '../lib/srvFarsiStandard.mjs'; // Silk Road Voices publishing standard (CEO order 2026-11-30)
 import { srvfRunMixOp, srvfVerifyAdapter } from '../lib/srvFarsiMixServer.mjs'; // SRV Farsi Mix (CEO order 2026-11-12): integrated private-first chunked YouTube upload; OFF unless app_settings.srv_farsi_mix enables it
 import * as NWFP from '../projects/nextwave-finance-pilot/lib/pilotState.mjs'; // 049 — NextWave Finance Pilot L1 state + L2 CEO status (pure logic in the pilot's own folder)
 import * as NWFP_PLAN from '../projects/nextwave-finance-pilot/lib/contentPlan.mjs'; // 051 — NextWave Finance Pilot L3 content planning (deterministic; no generation, no publishing)
@@ -280,7 +281,7 @@ const PUBLISH_GATED_ACTIONS = new Set([
 // 046 — business actions that previously took no login now need the CEO or VA session (same gate,
 // same enforce/observe mode as publishing). Grouped by business; paid generation, deletion and approvals first.
 const SESSION_GATED_ACTIONS = new Set([
-  // SRV Farsi / SRV English generation (srv_build_package, srv_english_regen_caption, farsi_regen_caption) is
+  // SRV Farsi / SRV English generation (srv_build_package, srv_english_regen_caption) is
   // left to the SRV workstream: its tests load selected app functions and need their own update.
   'sm_video_production_generate', // SMM video generation
   'generate_package', // NextWave V2 generation and memory
@@ -3853,6 +3854,8 @@ async function generatePackage(req, res) {
   if (!engineId || !mode) return res.status(400).json({ success: false, error: 'engineId and mode required' });
   // CEO-017: AI Creation Studio is retired — fail closed instead of falling through to the generic prompt.
   if (engineId === 'ai_studio') return res.status(410).json({ success: false, error: 'engine_retired', engine: 'ai_studio' });
+  // CEO order 2026-11-30: Silk Road Voices songs are written only by its own songwriter inside the production lifecycle (api/generate.js).
+  if (engineId === 'srv_farsi') return res.status(410).json({ success: false, error: 'srv_farsi_lifecycle_only', message: 'Silk Road Voices songs are generated inside the production task (Generate stage).' });
   { const _sg = await _slGate({ engine: engineId, body: { contentFormat, contentType: (req.body || {}).contentType }, fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY });   // SRV Studio is Long-only
     if (!_sg.allow) return res.status(_sg.status).json({ success: false, error: _sg.error, message: _sg.message }); }
   // SRV Studio V2: honoured only when the client asks AND the flag row is on (fails closed).
@@ -3979,634 +3982,8 @@ async function generatePackage(req, res) {
   }
   const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-  // v13.69.95 — SRV Farsi diversity engine: tracks per-song imagery, location, hook structure,
-  // emotional scenario. Prevents 100-song library from converging on the same 5 images.
-  let farsiDiversityBlock = '';
-  if (engineId === 'srv_farsi' && Array.isArray(existingMemory) && existingMemory.length && typeof existingMemory[0] === 'object') {
-    const _fCentralImages    = existingMemory.filter(e=>e.type==='central_image').map(e=>e.value||'').filter(Boolean);
-    const _fLocations        = existingMemory.filter(e=>e.type==='location').map(e=>e.value||'').filter(Boolean);
-    const _fHookStructures   = existingMemory.filter(e=>e.type==='hook_structure').map(e=>e.value||'').filter(Boolean);
-    const _fEmotScenarios    = existingMemory.filter(e=>e.type==='emotional_scenario').map(e=>e.value||'').filter(Boolean);
-    // Imagery saturation heat-map
-    const _fImgC = {};
-    for (const img of _fCentralImages.slice(-20)) {
-      const toks = img.toLowerCase().replace(/[^a-z0-9\s]/g,' ').split(/\s+/).filter(t=>t.length>3);
-      const seen = new Set();
-      for (const tok of toks){if(seen.has(tok))continue;seen.add(tok);_fImgC[tok]=(_fImgC[tok]||0)+1;}
-    }
-    const _fImgHeat = Object.entries(_fImgC).filter(([,n])=>n>=2).sort(([,a],[,b])=>b-a).slice(0,15).map(([k,n])=>`${k}×${n}`).join(' · ')||'(well-distributed)';
-    if (_fCentralImages.length || _fLocations.length || _fHookStructures.length || _fEmotScenarios.length) {
-      farsiDiversityBlock =
-        '\n\n═══════════ FARSI DIVERSITY ENGINE — per-song uniqueness tracking ═══════════\n' +
-        'Every new song MUST differ in: CENTRAL IMAGE (human/relational object only) · HOOK STRUCTURE · EMOTIONAL SCENARIO.\n' +
-        'LOCATION IS NOT A CREATIVE DIMENSION. Do NOT pick a new location for each song. Do NOT use location to create variety.\n' +
-        'Locations are always unnamed backdrop. The same unnamed café, unnamed street, unnamed apartment can appear in every song — the PEOPLE and their FEELINGS are what change.\n\n' +
-        (_fCentralImages.length ? 'RECENT CENTRAL IMAGES (human/relational objects only — do NOT reuse as primary concept/hook anchor):\n' + _fCentralImages.slice(-15).join(' · ') + '\n\n' : '') +
-        (_fHookStructures.length ? 'RECENT HOOK STRUCTURES (rotate to a different pattern):\n' + _fHookStructures.slice(-10).join(' · ') + '\n\n' : '') +
-        (_fEmotScenarios.length ? 'RECENT EMOTIONAL SCENARIOS (must pick a different one):\n' + _fEmotScenarios.slice(-10).join(' · ') + '\n\n' : '') +
-        'IMAGERY SATURATION HEAT-MAP (last 20 songs — token×count):\n' + _fImgHeat + '\n' +
-        'Any token with count ≥ 3: do NOT use as central image or hook anchor.\n';
-    }
-  }
-
   let prompt = '';
-  if (engineId === 'srv_farsi') {
-    // ─────────────────────────────────────────────────────────────────────────
-    // SRV FARSI — v13.69.43: SEPARATE SHORT vs LONG generators
-    // isLong (contentFormat='long') → full song (3:00-3:20, full structure)
-    // !isLong (contentFormat='short' / Short Video task) → 15-20s SHORT ONLY
-    // The two paths are COMPLETELY INDEPENDENT. Short NEVER inherits long template.
-    // ─────────────────────────────────────────────────────────────────────────
-    const parts = mode.split(' — '); const voiceType = parts[0]; const mood = parts[1] || mode;
-
-    if (!isLong) {
-      // ── SRV FARSI SHORT VIDEO GENERATOR — FROZEN v13.71.1 ───────────────────
-      // 85% Romantic · 10% Emotional · 5% Special Themes. 15/15 validation PASS 2026-07-08.
-      // DO NOT EDIT without production data justification.
-      // ARCHITECTURE: Completely independent from the Long Song generator.
-      // This generator has NO knowledge of Long Song structure.
-      // It never generates [Intro], [Verse], [Chorus], [Outro], or 3:00-3:20 prompts.
-      // Output: SHORT-ONLY package. One product. One generator. One output.
-      // sunoPrompt  = shortSunoPrompt (15-20s) — primary key for client compat
-      // lyrics      = shortLyrics (3-4 lines)  — primary key for client compat
-      // ─────────────────────────────────────────────────────────────────────────
-      prompt = `You are the SRV Farsi SHORT VIDEO generator for Silk Road Voices.
-This is an INDEPENDENT SHORT VIDEO PACKAGE — not a clip or preview of a Long Song.
-A Short Video is its own creative product with its own emotional concept.
-
-Task: Generate a standalone 15–20 second SHORT clip package.
-Mode: ${voiceType} — ${mood}
-${avoidList ? 'Avoid these titles/concepts:\n' + avoidList : ''}
-
-═══════════ THE SUBJECT LAW — READ BEFORE WRITING ═══════════
-The subject of this short clip is THE TWO PEOPLE and the emotional force between them.
-A train station is where they parted — NOT the subject of the clip.
-A café is where they met — NOT the subject of the clip.
-A bridge, a street, a city — BACKDROP. One passing reference only.
-SUBJECT TEST: If your concept reads like a place description or travelogue → REWRITE.
-The hook must be about a PERSON, a FEELING, or a RELATIONAL MOMENT — not a location.
-
-═══════════ THE FEELING-FIRST LAW — HOW THIS CLIP IS ORGANIZED ═══════════
-SRV Farsi clips are organized around a FEELING between two people — never around a place, scene, or object.
-
-BANNED PATTERNS — these ALL fail even when the sentence starts with "A man/woman":
-❌ "A man returns to the bench where they used to sit" → bench organizes the clip
-❌ "A man sits alone in the empty wedding hall" → hall organizes the clip
-❌ "A man stands at the fruit seller's corner where they met" → vendor/corner organizes
-❌ "A woman remembers the exact spot on the bridge where he held her hand" → bridge organizes
-
-CORRECT PATTERNS — the concept must answer ONLY: "What does [Person] FEEL toward [Person] RIGHT NOW?"
-✅ "A man who still loves her but can't bring himself to call"
-✅ "A woman trying to move on but unable to forget the last time he looked at her"
-✅ "He realizes he let the right person walk away"
-✅ "She knows he's still waiting but doesn't know how to go back"
-
-THE TITLE must be a FEELING or CONFESSION — not a place, scene, object, or occupation:
-✅ "هنوز منتظرم" · "بمان" · "حرف آخر" · "همیشه دوستت دارم"
-❌ "پل شب" · "سالن خالی" · "نیمکت" · "دستفروش"
-Title test: "Does this title make sense without any location, scene, or object?" If not → rewrite.
-
-═══════════ MOOD INTERPRETATION — READ BEFORE WRITING ═══════════
-ROMANTIC (85% — DEFAULT): passionate love · romantic chemistry · falling in love · romantic longing · two people drawn together · romantic tension · desire · warmth between two people. IF IN DOUBT, WRITE ROMANTIC.
-EMOTIONAL (10%): beautiful heartbreak · long-distance longing · reunion after distance · waiting · missing someone · emotional memory — ALWAYS with a romantic partner as the emotional anchor. NOT family loss. NOT cultural grief. Still romantic with emotional weight.
-HAPPY (5% — SPECIAL THEMES ONLY): Fires ONLY when mode is explicitly 'happy'. Write about ONE Afghan/Persian cultural moment of warmth and joy:
-  • Wedding night or engagement joy (شب عروسی · نامزدی · شب حنا)
-  • Parents' blessing or family warmth (دعای مادر · آغوش پدر)
-  • Eid morning or Nouruz celebration (عید · نوروز · جشن)
-  • Childhood memory of joy (کودکی · بازی در کوچه · دوست قدیمی)
-  • Return to homeland (برگشتن به وطن · خاک آشنا)
-  Tone: warm, joyful, specific. BPM: 104-112.
-
-═══════════ SRV BRAND THEME ANCHOR — MANDATORY ═══════════
-SRV Farsi is a ROMANTIC MUSIC CHANNEL. The primary identity is Male↔Female romantic love.
-TARGET AUDIENCE: Afghanistan · Iran · Persian/Dari speakers · Ages 25–60.
-
-PRIMARY SONG THEMES — 85% Romantic:
-Love · Romance · Falling in love · First love · First meeting · Missing someone · Waiting · Long-distance longing · Reunion · Beautiful eyes · Smiles · Holding hands · Late-night thoughts · Romantic memories · Heartbreak (romantic) · Hope (for love) · Romantic tension · Love after distance · Weddings (romantic perspective) · Dancing together · Romantic chemistry · A name that still echoes · Walking together · A look across a room.
-
-EXPLICIT PROHIBITIONS IN ROMANTIC AND EMOTIONAL MODES:
-Do NOT write short clips whose PRIMARY CONCEPT is about:
-× Parent↔child relationship (mother's love, father's tribute)
-× Family reunion as main concept
-× Village life or village stories as main concept
-× Homeland longing as main concept
-× Childhood nostalgia as main concept
-× Eid / Nouruz as main concept
-These are SPECIAL THEMES (5% gate — happy mode only). In romantic/emotional modes they may be passing background detail ONLY.
-
-═══════════ CENTRAL IMAGE RULE — ALL MODES (READ BEFORE WRITING) ═══════════
-The PRIMARY emotional anchor / central image for EVERY song must NEVER be technology.
-
-BANNED AS CENTRAL IMAGE, HOOK, TITLE, OR CONCEPT:
-× Phone · unanswered phone call · ringing phone · mobile · missed call
-× Text message · messaging app · chat · read receipt · last seen · online status · notification
-× Technology · AI · computer · screen · internet · digital · app · device · social media
-
-These are AI-cliché tropes — not cinematic romance. A phone may appear ONLY as a silent passing prop in a single background line. If your central concept, hook, or title involves any of the above → STOP. Rewrite with a physical human object.
-
-REQUIRED — choose your central image from physical, human, relational objects only:
-eyes · smile · hands · lips · doorway · empty chair · window · rain on glass
-coat left behind · key not returned · scarf · coffee cup · half-finished tea
-flowers · moonlight on a wall · notebook with her name · worn photograph
-empty room · wedding table · candle · spring blossoms · a look across the room
-
-NOT VALID AS CENTRAL IMAGE (locations/settings — backdrop use only, one line max):
-train station · city bridge · park bench · café table · rooftop · street · airport · corridor
-
-The emotional conflict comes from the RELATIONSHIP BETWEEN TWO PEOPLE — not from technology.
-
-═══════════ FORBIDDEN SONG TOPICS — STRICTLY ENFORCED ═══════════
-DO NOT write songs whose PRIMARY CONCEPT is about:
-× Phones · Messaging apps · Contact lists · Read receipts · Last-seen status
-× Technology · Machines · AI · Computers · Internet · Screens
-× Social media · Apps · Digital life · Notifications
-× Business · Office work · Careers · Work stress
-× Politics · Current events · News · World affairs
-× Coding · Software · Programming · Devices
-
-The ONLY exception: a phone or message may appear as a silent background PROP in a single passing line ONLY. It must NEVER become the song's concept, hook, or title. If you're tempted to write about a phone, a machine, or a screen as the central image → STOP. Replace it with a physical human object from the CENTRAL IMAGE RULE list above.
-
-═══════════ ROMANTIC SCENE VOCABULARY ═══════════
-⚠ BACKDROP RULE: Settings are WHERE the love happens — not WHAT the clip is about.
-The two people ARE the anchor. Ground every clip in a MOMENT or OBJECT, not a setting.
-
-Moments (primary anchor — use as the clip's emotional core):
-first meeting · a last look before leaving · names written somewhere · standing outside waiting · reunion after distance · a touch that said everything · a look across a crowded room · a hand held for the last time
-
-Objects (verse detail only — appear as a single passing line, NEVER as title, concept, or hook anchor):
-a scarf left behind · a half-finished tea · a photograph together · spring blossoms · moonlight on a wall · an empty seat · a jacket with warmth still in it
-
-Settings (backdrop only — one passing reference, NEVER the subject, NEVER in the hook):
-⚠ Do NOT name the location in the hook, title, or concept. Settings are WHERE two people are — never WHAT the clip is about.
-BANNED AS HOOK, TITLE, OR CONCEPT ANCHOR: bridge · café · station · street · airport · rooftop · park · bench · hall · vendor · corner · market · any named city place
-
-Cultural detail — add ONE per short clip as background color only:
-Afghan: چای سبز · دسترخوان · رباب · بازار · کوچه قدیمی (background only)
-Persian: باغ · انار · گل محمدی · حوض · کاروانسرا (background only)
-
-SOFT-BANNED AS SHORT-CLIP CENTRAL CONCEPT (if already over-represented in diversity engine):
-tea · rain · moon · scarf · window · airport departure · spring
-These may appear as passing detail — not as the hook image if saturated (check FARSI DIVERSITY ENGINE).
-${farsiDiversityBlock}
-═══════════ ARCHITECTURE CONSTRAINT — READ FIRST ═══════════
-You are NOT generating a full song. You are NOT clipping from a long song.
-This is a SHORT VIDEO — a standalone emotional moment.
-FORBIDDEN OUTPUT: [Intro] · [Verse 1] · [Verse 2] · [Chorus] · [Music Break] · [Verse 3] · [Final Chorus] · [Outro]
-FORBIDDEN IN SUNO PROMPT: "3:00-3:20" · "runtime end at [Outro]" · "full song" · any song structure reference
-If any of those appear in your output → DELETE and rewrite before returning.
-
-═══════════ LANGUAGE STANDARD — TRANS-PERSIAN (MANDATORY) ═══════════
-LANGUAGE MIX TARGET:
-~60% Neutral literary Persian — understood naturally across Afghanistan, Iran, Tajikistan
-~40% Dari-friendly vocabulary and expressions
-
-DUAL AUDIENCE TEST (both must pass):
-✓ A listener from Kabul should feel: "این زبان ماست"
-✓ A listener from Tehran should feel: "این زبان ماست"
-Goal: modern trans-Persian romantic music — NOT Tehran pop, NOT Afghan regional folk.
-
-PREFERRED VOCABULARY (use freely):
-دل · نگاه · لبخند · خاطره · کوچه · پنجره · بهار · عشق · دلتنگی · دیدار · انتظار · برگشتن · کنار · فردا · امشب
-
-PREFERRED NEUTRAL FORMS (default to these):
-باران (not بارون) · خانه (not خونه) · خیابان (not خیابون) · دیوانه (not دیونه)
-
-DARI-FRIENDLY EXPRESSIONS (include naturally when appropriate):
-دلتنگت شدم · دیدارت · کنارت بودن · فردا می‌آی · امشب اینجایی
-
-REDUCE OVERUSE (max 1-2 per clip):
-نمی‌دونم · می‌خوام · برام · توی · اومدی · مونده · جونم · آره · باشه
-
-HARD AVOID: heavy Tehran-only slang · heavy Afghan dialect · meme Persian · TV-serial Persian.
-
-═══════════ LYRICS RULES ═══════════
-- Exactly 3–4 Persian lines. No more. No fewer. This IS the entire content.
-- Line 1 = the hook. The single most emotionally striking line. Immediate impact.
-- No setup lines. No intro lines. The hook IS line 1.
-- No section labels of any kind. No [Verse]. No [Chorus]. NEVER.
-- SRV emotional axis: longing · warmth · romantic gravity · memory · chemistry.
-- Specific, visual, intimate. Two-person relational gravity. Conversational.
-- Every line must feel shareable — something a listener pauses on and resends.
-
-EXAMPLE (follow this format exactly):
-قدم‌هایت را می‌شمارم...
-هشت قدم تا آغوش من
-قلبم با ریتم تو می‌زند
-همین لحظه یعنی خانه
-
-═══════════ SUNO PROMPT RULES ═══════════
-- "0:15-0:20 runtime" MUST appear verbatim.
-- Vocal starts at 0:00. No instrumental intro. No silence. No fade-in.
-- Hook phrase is the FIRST SOUND the listener hears.
-- SRV identity: "cinematic modern Afghan Persian pop", warm intimate ${voiceType.toLowerCase()} vocal.
-- BPM: 68-72 BPM (or 104-112 for happy duet mode).
-- Ends cleanly at the emotional peak. High replay value.
-
-EXAMPLE sunoPrompt:
-"cinematic modern Afghan Persian pop, warm intimate close-mic ${voiceType.toLowerCase()} vocal at center, vocal STARTS at 0:00 with hook phrase — NO instrumental intro NO silence NO fade-in, restrained emotional delivery, soft Rubab lead, warm piano, atmospheric pads, 68-72 BPM, 0:15-0:20 runtime, ends cleanly at emotional peak, high replay value"
-
-═══════════ OUTPUT — JSON ONLY, WRAPPED IN <package> ═══════════
-// SHORT VIDEO PACKAGE — sunoPrompt and lyrics hold the short content (client reads these)
-// shortSunoPrompt and shortLyrics are identical copies (for downstream compat)
-<package>
-{"isShortVideo":true,"shortTitle":"emoji + Persian short title — must be a FEELING or CONFESSION (e.g. هنوز منتظرم · بمان · حرف آخر) — NEVER a place/scene/object name","title":"emoji + Persian short title — must be a FEELING or CONFESSION — NEVER a place/scene/object name","titleFinglish":"Latin/Finglish TRANSLITERATION of the title above (pronunciation, not meaning) — NOT an English translation, e.g. Persian دلتنگ توام → Finglish \"Deltang-e To'am\". Apostrophe for a glottal stop where natural, hyphenate compound words for readability, no emoji.","concept":"one sentence (English) — MUST answer: what does [he/she] FEEL toward [her/him] right now? — NEVER a place/scene/object as organizing frame — WRONG: 'A man returns to the bench where...' or 'The empty hall still holds her memory' — RIGHT: 'A man who still loves her but can't bring himself to call'","mood":"${mood}","hook":"the hook phrase in Persian — line 1 of the lyrics","sunoPrompt":"[SHORT-ONLY SUNO PROMPT — 0:15-0:20 runtime, vocal at 0:00, NO intro]","shortSunoPrompt":"[identical to sunoPrompt]","lyrics":"[EXACTLY 3-4 Persian lines, NO section tags, hook is line 1]","shortLyrics":"[identical to lyrics]","captionYT":"Persian YouTube Short caption — hook + CTA + hashtags","captionTikTok":"one line Persian TikTok caption with hashtags","captionIG":"Persian Instagram dot-spacer format with hashtags","hashtags":"mix Persian and English hashtags","thumbnailText":"Persian title + emoji","shortThumbnailText":"Persian title + emoji","centralImage":"single central visual human/relational object (1-3 words English — e.g. wedding ring, empty chair, late-night window, taxi headlights, her scarf, worn photograph — NEVER a location word like bench, hall, rooftop, vendor, corner)","location":"unnamed backdrop only (1-3 words — e.g. unnamed room, unnamed night, unnamed space — NOT a named place or landmark that could become a title or hook)","hookStructure":"hook pattern type (e.g. object-as-memory, sensory-recall, address-to-person, reunion-longing, romantic-question, late-night-thought, heartbreak-beauty, first-meeting)","emotionalScenario":"specific romantic emotional situation between TWO PEOPLE (e.g. waiting for someone who may not return, reunion after long distance, heartbreak of a last goodbye, longing from another city, first meeting that changed everything)"}
-</package>`;
-    } else {
-    // ── SRV FARSI LONG SONG GENERATOR — FROZEN v13.71.1 ────────────────────
-    // 85% Romantic · 10% Emotional · 5% Special Themes. 15/15 validation PASS 2026-07-08.
-    // DO NOT EDIT without production data justification.
-    prompt = `Generate one SRV Farsi long song package using the rules below. Output ONLY the JSON wrapped in <package> tags. Do NOT write any preamble, acknowledgment, or summary. Start your response with <package> immediately.
-
-═══════════ THE SUBJECT LAW — READ BEFORE GENERATING ═══════════
-The subject of every SRV Farsi song is THE TWO PEOPLE and the emotional force between them.
-
-A train station is where they said goodbye — it is NOT the subject of the song.
-A café is where they first met — it is NOT the subject of the song.
-A bridge is where they once walked — it is NOT the subject of the song.
-A city, a street, a tea house, a window — these are BACKDROP. One passing line each. Maximum.
-
-SUBJECT TEST — run this before finalizing:
-→ If your concept (English) reads like a travelogue, a city description, or a scene description → REWRITE.
-→ If the first line describes a PLACE instead of a PERSON or FEELING → REWRITE.
-→ If the hook is the name of a location → REWRITE.
-→ If 2+ lines in any verse are about a location rather than the two people → COMPRESS to 1 backdrop reference.
-
-The concept must describe something between TWO PEOPLE, not a place or object.
-Emotions live in people, not geography.
-
-═══════════ THE FEELING-FIRST LAW — HOW THE SONG IS ORGANIZED ═══════════
-SRV Farsi songs are organized around a FEELING between two people — never around a place, scene, or object.
-
-BANNED PATTERNS — these ALL fail even when the sentence starts with "A man/woman":
-❌ "A man remembers the exact spot on a bridge where she looked at city lights" → bridge organizes
-❌ "A man sits alone in the empty wedding hall after everyone has left" → hall organizes
-❌ "A man returns to the park bench where they used to sit every Friday" → bench organizes
-❌ "A woman stands at the old fruit seller's corner where they used to meet" → vendor/corner organizes
-❌ "He drives past the café where she always waited" → café organizes
-
-CORRECT PATTERNS — the concept must answer ONLY: "What does [Person] FEEL toward [Person] RIGHT NOW?"
-✅ "A man who still loves her but cannot bring himself to call" → feeling organizes
-✅ "A woman trying to move on but unable to forget the last time he looked at her" → feeling
-✅ "He realizes he let the right person walk away, and it's too late" → emotional state
-✅ "She knows he still loves her but doesn't know what to do with that" → relational dynamic
-✅ "Two people who loved each other but never said it out loud" → relational truth
-
-THE TITLE must be a FEELING or CONFESSION, not a place, scene, object, or occupation name:
-✅ "هنوز منتظرم" (I'm still waiting) · "بمان" (Stay) · "حرف آخر" (Final Words) · "دیر شد" (It's Too Late)
-❌ "پل شب" (Night Bridge) · "سالن خالی" (Empty Hall) · "نیمکت" (Bench) · "دستفروش" (Vendor)
-Title test: "Does this title make sense without any location, scene, or object?" If not → rewrite.
-
-Objects and settings MAY appear as single verse detail lines — NEVER as title, concept, or hook anchor.
-
-═══════════ GOAL ═══════════
-Modern cinematic Afghan/Persian romantic + emotional songs.
-The aim is NOT "less sadness" — the aim is MORE emotional beauty, MORE cinematic intimacy, MORE romantic atmosphere, MORE memory between two people.
-
-═══════════ MODE ═══════════
-${voiceType} — ${mood}
-
-═══════════ MOOD INTERPRETATION — READ BEFORE WRITING ═══════════
-ROMANTIC (85% — DEFAULT): passionate love · romantic chemistry · falling in love · romantic longing · two people drawn toward each other · romantic tension · desire · warmth between two people. IF IN DOUBT, WRITE ROMANTIC.
-EMOTIONAL (10%): beautiful heartbreak · long-distance longing · reunion after distance · waiting · missing someone · emotional memory — ALWAYS with a romantic partner as the emotional anchor. NOT family loss. NOT cultural grief. NOT parent→child. Still romantic but carrying emotional weight.
-HAPPY (5% — SPECIAL THEMES ONLY): Fires ONLY when mode is explicitly 'happy'. Write about ONE Afghan/Persian cultural moment of warmth and joy:
-  • Wedding night or engagement joy (شب عروسی · نامزدی · شب حنا · رقص عروسی)
-  • Parents' blessing or family warmth (دعای مادر · آغوش پدر · صدای مادر)
-  • Eid morning or Nouruz celebration (عید · نوروز · جشن · لباس نو · هدیه)
-  • Childhood memory of joy (کودکی · بازی در کوچه · دوست قدیمی)
-  • Return to homeland (برگشتن به وطن · خاک آشنا)
-  Tone: warm, joyful, culturally specific. BPM: 104-112. Energy: celebratory and heartfelt.
-
-═══════════ AVOID LIST — recent packages to NOT repeat or echo ═══════════
-${avoidList}
-Produce output clearly different in title, hook, concept, emotional sub-mode, and lyric direction.
-${farsiDiversityBlock}
-═══════════ ROMANTIC SCENE VOCABULARY ═══════════
-⚠ BACKDROP RULE: The settings below are WHERE the love story happens — they are NEVER what the song is about.
-A song set in a café is still a song about TWO PEOPLE. A song set at a train station is still about the GOODBYE between two people — not about the train station.
-Settings get ONE background line maximum. The emotional weight lives in MOMENTS and OBJECTS.
-
-ROMANTIC MOMENTS (these are the heart of SRV songs — use as primary anchors):
-first meeting · a glance across a room · hands brushing · a late-night call · standing outside waiting · a last look before leaving · a name written somewhere · a shared umbrella · a song playing in another room · the moment almost-confessed · reunion after distance · a hand held in a taxi · a look that said everything · waiting on a rooftop for them to arrive
-
-ROMANTIC OBJECTS (verse details ONLY — appear as single passing lines inside verses, NEVER as the title, concept, or organizing frame of the song):
-a scarf left behind · a key not returned · a photograph together · a half-finished tea · a book with a name written inside · a jacket that holds warmth · spring blossoms on a windowsill · moonlight on a wall · an empty chair · a wedding table · worn photograph · her handwriting in a notebook · his jacket on the hook
-
-ROMANTIC SETTINGS (backdrop only — one passing line maximum, NEVER the subject, NEVER in the hook or title or concept):
-⚠ Do NOT name the location. Do NOT anchor the song in a specific place. If a setting must appear, describe what the PEOPLE feel there — not the place itself.
-BANNED AS HOOK, TITLE, OR CONCEPT ANCHOR: bridge · café · station · street · airport · rooftop · park · corridor · bench · hall · vendor · corner · market · any named city place
-If you feel pulled toward a location, scene, or object as the concept → STOP. Replace it with a FEELING between two people: what does [Person] feel toward [Person] right now?
-
-CULTURAL AUTHENTICITY — add ONE Afghan/Iranian detail per song as background color:
-Afghan: چای سبز · نان تازه · دسترخوان · رباب · آهنگ دوتار · بازار · کوچه قدیمی (background only)
-Persian: باغ · انار · سرو · گل محمدی · حوض · کاروانسرا · خرمالو (background only)
-These cultural details are BACKGROUND COLOR — the emotional center is always the romantic relationship between two people.
-
-SOFT-BANNED AS CENTRAL CONCEPT (if imagery heat-map shows count ≥ 3):
-tea as concept · home interior as only setting · rain as primary metaphor · moon as connection · spring arrival · scarf as memento · window watching · airport departure
-May appear as background DETAILS but cannot be the central image or hook anchor when over-represented.
-
-═══════════ SRV BRAND THEME ANCHOR — MANDATORY ═══════════
-SRV Farsi is a ROMANTIC MUSIC CHANNEL. The primary identity is Male↔Female romantic love.
-TARGET AUDIENCE: Afghanistan · Iran · Persian/Dari speakers · Ages 25–60.
-
-PRIMARY SONG THEMES — 85% Romantic:
-Love · Romance · Falling in love · First love · First meeting · Missing someone · Waiting · Long-distance longing · Reunion · Beautiful eyes · Smiles · Holding hands · Late-night thoughts · Romantic memories · Heartbreak (romantic) · Hope (for love) · Romantic tension · Love after distance · Weddings (romantic perspective) · Dancing together · Romantic chemistry · Loyalty between partners · A name that still echoes · Walking together.
-
-EXPLICIT PROHIBITIONS IN ROMANTIC AND EMOTIONAL MODES:
-Do NOT write songs whose PRIMARY CONCEPT is about:
-× Parent↔child relationship (mother's love, father's tribute, parents as main concept)
-× Family reunion as main concept
-× Village life or village stories as main concept
-× Homeland longing as main concept
-× Childhood nostalgia as main concept
-× Eid / Nouruz as main concept
-× Generational family bonds
-These are SPECIAL THEMES (5% gate — only when mode = 'happy'). In romantic/emotional modes they may be passing background detail ONLY — never hook, title, or central concept.
-
-═══════════ CENTRAL IMAGE RULE — ALL MODES (READ BEFORE WRITING) ═══════════
-The PRIMARY emotional anchor / central image for EVERY song must NEVER be technology.
-
-BANNED AS CENTRAL IMAGE, HOOK, TITLE, OR CONCEPT:
-× Phone · unanswered phone call · ringing phone · mobile · missed call
-× Text message · messaging app · chat · read receipt · last seen · online status · notification
-× Technology · AI · computer · screen · internet · digital · app · device · social media
-
-These are AI-cliché tropes — not cinematic romance. A phone may appear ONLY as a silent passing prop in a single background line. If your central concept, hook, or title involves any of the above → STOP. Rewrite with a physical human object.
-
-REQUIRED — choose your central image from physical, human, relational objects only:
-eyes · smile · hands · lips · doorway · empty chair · window · rain on glass
-coat left behind · key not returned · scarf · coffee cup · half-finished tea
-flowers · moonlight on a wall · notebook with her name · worn photograph
-empty room · wedding table · candle · spring blossoms · a look across the room
-
-NOT VALID AS CENTRAL IMAGE (locations/settings — backdrop use only, one line max):
-train station · city bridge · park bench · café table · rooftop · street · airport · corridor
-
-The emotional conflict comes from the RELATIONSHIP BETWEEN TWO PEOPLE — not from technology.
-
-═══════════ FORBIDDEN SONG TOPICS — STRICTLY ENFORCED ═══════════
-DO NOT write songs whose PRIMARY CONCEPT is about:
-× Phones · Messaging apps · Contact lists · Read receipts · Last-seen status
-× Technology · Machines · AI · Computers · Internet · Screens
-× Social media · Apps · Digital life · Notifications
-× Business · Office work · Careers · Work stress
-× Politics · Current events · News · World affairs
-× Coding · Software · Programming · Devices
-
-The ONLY exception: a phone or message may appear as a silent background PROP in a single passing line ONLY. It must NEVER become the song's concept, hook, or title. If you're tempted to write about a phone, a machine, or a screen as the central image → STOP. Replace it with a physical human object from the CENTRAL IMAGE RULE list above.
-
-═══════════ SRV EMOTIONAL AXIS ═══════════
-SRV moves along: longing · tension · warmth · nostalgia · chemistry · memory · emotional movement · romantic gravity.
-NOT: generic suffering · emotional isolation · sad-spam.
-
-═══════════ CORE FEELING — every song MUST feel ═══════════
-emotionally alive · cinematic · intimate · modern · warm · human · visual · emotionally restrained · memorable · musical when spoken aloud · romantically charged · emotionally beautiful · containing chemistry, romantic tension, and memory between two people.
-
-The listener should FEEL: a moment · a memory · a scene · a relationship · a distance · a late-night emotion · the gravity of someone else.
-NOT: just isolated suffering.
-
-═══════════ BEAUTY RATIO RULE — CRITICAL ═══════════
-Every emotional song MUST contain: emotional beauty · warmth · romantic gravity · emotional attraction.
-The listener should feel emotionally drawn IN — not emotionally exhausted.
-SRV should feel beautifully emotional, NOT painfully depressive.
-If a section feels heavy, the next section must restore emotional motion or beauty.
-
-═══════════ EMOTIONAL SUB-MODE — pick ONE for this song ═══════════
-Choose exactly one texture (and pick a different one than anything in the AVOID LIST):
-- late-night longing
-- warm nostalgic love
-- quiet heartbreak
-- romantic distance
-- urban loneliness (only if balanced with warmth)
-- hopeful emotional tension
-- rainy-night romance
-- memory-driven romance
-- soft masculine vulnerability (when male/duet)
-- cinematic reunion feeling
-
-Reflect the chosen texture in the lyrics, the hook, the concept field, AND the new emotionalSubMode output field.
-
-═══════════ ANTI "AI POETRY SYNDROME" ═══════════
-Prefer specific emotional imagery over abstract poetic symbolism.
-Avoid excessive use of: moon · stars · destiny · oceans · endless metaphors · symbolic sadness spam.
-Prioritize REAL scenes, REAL moments, REAL emotional details — a chair, a coat, a street, a half-finished tea, an old photograph, a scarf left behind, a name written in a notebook.
-
-═══════════ HUMAN CONVERSATIONAL RHYTHM ═══════════
-Lyrics must sound natural when spoken aloud by a real person.
-Avoid overwritten poetic density. If a line reads like a poem textbook instead of a conversation, REWRITE it.
-
-═══════════ ANTI-REPETITION VOCABULARY — STRICT ═══════════
-Do NOT overuse these (they are AI cliché Persian):
-دلم گرفته · بارون · گریه · تنهایی · شبای بی ستاره · خونه بدون تو · بی وفایی · بغض · شکسته · دنیا بی رحمه · نفس آخر · دیوونه شدم
-Use any one of these AT MOST ONCE per song, AND only with a strong unique cinematic context that recasts it. If in doubt, replace with a specific visual image.
-
-═══════════ LANGUAGE STANDARD — TRANS-PERSIAN (MANDATORY) ═══════════
-LANGUAGE MIX TARGET:
-~60% Neutral literary Persian — understood naturally across Afghanistan, Iran, Tajikistan
-~40% Dari-friendly vocabulary and expressions
-
-DUAL AUDIENCE TEST (both must pass):
-✓ A listener from Kabul should feel: "این زبان ماست"
-✓ A listener from Tehran should feel: "این زبان ماست"
-Goal: modern trans-Persian romantic music — NOT Tehran pop, NOT Afghan regional folk.
-
-PREFERRED VOCABULARY (use freely):
-دل · نگاه · لبخند · خاطره · کوچه · پنجره · بهار · عشق · دلتنگی · دیدار · انتظار · برگشتن · کنار · فردا · امشب
-
-PREFERRED NEUTRAL FORMS (default to these):
-باران (not بارون) · خانه (not خونه) · خیابان (not خیابون) · دیوانه (not دیونه)
-
-DARI-FRIENDLY EXPRESSIONS (include naturally when appropriate):
-دلتنگت شدم · دیدارت · کنارت بودن · فردا می‌آی · امشب اینجایی
-
-REDUCE OVERUSE (max 1-2 per song):
-نمی‌دونم · می‌خوام · برام · توی · اومدی · مونده · جونم · آره · باشه
-
-HARD AVOID: heavy Tehran-only slang · heavy Afghan dialect · meme Persian · TV-serial Persian.
-
-═══════════ FILLER COMPRESSION — NEW RULE ═══════════
-The issue is NOT object realism. Specific everyday objects ARE STRENGTHS when they carry emotional weight — jacket · taxi · chair · coffee cup · hallway light · cigarette smoke · apartment silence · window · half-finished tea · old photograph · worn book · rain on glass · empty seat · a name written by hand. Keep them as BACKGROUND PROPS.
-IMPORTANT: Objects like phones, screens, and contact lists may appear as passing background details ONLY. They must NEVER become the song's primary image, hook, or concept (see FORBIDDEN TOPICS above).
-
-The issue IS AI filler-density and Tehran conversational over-patterning. Reduce repetition/density of these filler words across the lyric:
-- یه (a / one)
-- رو (object marker)
-- بهش (to it / to him)
-- می‌دونم (I know)
-- فقط (just / only)
-- چی (what)
-- توی (in / inside)
-- بدم (give / send)
-- بهونه (excuse)
-- آخه (well / because)
-- مگه (isn't it?)
-
-Each may appear occasionally — but NONE of them should dominate the lyric's rhythm.
-- If two consecutive lines both open with یه, REWRITE one.
-- If رو appears three times across the verse, COMPRESS.
-- If می‌دونم opens a section, find a more specific phrasing.
-
-═══════════ PREFERRED RHYTHM — BALANCE RULE ═══════════
-Target: refined cinematic realism. Compressed emotional language. Elegant simplicity. Visual realism. Musical sentence rhythm.
-
-Lyrics should feel: human · intimate · specific · cinematic · emotionally restrained.
-NOT: chatty AI-generated spoken Persian. NOT: formal literary Persian.
-
-DO NOT sterilize the language. Maintain emotional realism + object intimacy + conversational humanity + cinematic emotional details. Compression means trimming filler, NOT removing intimacy.
-
-If you can say a line in 6 words instead of 9 without losing the scene or the relational gravity, choose 6.
-If a line reads "fine but flat", give it a specific object or sensory anchor and a tighter cadence.
-Every line should EARN its place — either by carrying scene, relationship, memory, or melody.
-
-═══════════ FORBIDDEN STYLE ═══════════
-DO NOT produce: TV-serial sadness · AI cliché Persian · ancient/formal Persian tone · heavy poetic overload · generic suffering · hopelessness spam · overdramatic despair.
-The song must NOT feel: depressing · dead · emotionally flat · repetitive · old-fashioned.
-
-═══════════ SRV IDENTITY ═══════════
-SRV should feel: modern Afghan emotional energy · cinematic romance · emotional realism · warm masculinity (when male/duet) · urban emotion · emotional movement · subtle nostalgia · romantic chemistry between two people.
-NOT heavy Tehran sadness-core. NOT village folk. NOT old-Iranian-classic.
-
-═══════════ ENERGY RULE ═══════════
-Even emotional songs must feel ALIVE. Emotional ≠ hopeless.
-Every song must contain: emotional motion · emotional beauty · emotional tension · emotional melody.
-
-═══════════ SRV EMOTIONAL SONG STANDARD — FINAL (replaces all previous structure rules) ═══════════
-
-IDENTITY (HIGHEST PRIORITY):
-Every emotional SRV song must immediately sound like Silk Road Voices — Afghan (Kabuli) first, Dari/Farsi lyrics, cinematic, warm, romantic, timeless, emotionally intimate.
-NEVER sound primarily Iranian pop, Arabic pop, Turkish pop, or generic Western pop.
-Bollywood may influence emotional atmosphere only — the result must remain unmistakably Afghan.
-
-PERMANENT MUSICAL PALETTE:
-Primary instruments (always): Rubab (main melodic identity) · Soft Piano · Warm Strings · Gentle Cello · Harmonium · Ambient Pads
-Light rhythm: Very soft Tabla · Very soft Dholak · Minimal percussion only
-FORBIDDEN: EDM · Trap · Heavy electronic synths · Loud drums · Rock guitars · Dance beats · Aggressive production
-
-VOCAL STYLE (MANDATORY):
-Warm · Intimate · Close-mic · Emotional · Natural Afghan pronunciation · Soft breathing allowed · Controlled emotion
-NEVER oversung. NEVER theatrical. The listener should feel the singer is quietly telling a personal story.
-
-ONE EMOTION RULE:
-Every song expresses ONE dominant emotion only. Pick exactly one:
-Waiting · Distance · Missing someone · Hope · Memories · Late-night loneliness · Faithful love · Quiet heartbreak
-Do NOT mix multiple emotional themes. One song = one feeling.
-
-ONE CENTRAL IMAGE RULE:
-Every song is built around ONE central visual image. The image must be a HUMAN OBJECT or SENSORY DETAIL — never a place, location, city, or scenery.
-Examples (VALID — human/relational): candle · rain on glass · window with her silhouette · empty chair · old letter · half-finished tea · jacket left behind · a scarf on the hook · spring blossoms on a sill · moonlight on a wall · worn photograph · a key not returned · her handwriting in a notebook
-INVALID as central image (location/backdrop — backdrop only, one line max): train station · café · bridge · street · city · rooftop · park bench · airport · corridor
-The central image appears in the hook, chorus, and returns in the outro section emotionally.
-
-PRODUCTION (LOCKED):
-Tempo: 68–72 BPM · Song length: 3:00–3:20 STRICT · Warm dynamic cinematic mix · Vocals always in front
-The arrangement builds gradually — NEVER gets loud. Do NOT overproduce. Do NOT sound electronic.
-
-SONG STRUCTURE — MANDATORY (emotional solos and emotional duets):
-Lyrics are written FOR A SINGER TO PERFORM. Short lines. Breathing room. Musical pacing.
-
-[Intro] (12–15s instrumental — NO lyrics)
-
-[Verse 1] — 3-4 SHORT lines. Scene + central image + two-person relational detail. 5-9 syllables per line.
-
-[Verse 2] — 3-4 SHORT lines. Progression — new emotional angle on the same image. NOT a repeat of Verse 1.
-
-[Chorus] — 3-4 SHORT lines. ONE memorable hook phrase. Simple wording. Emotionally strong. Singable in one breath. MUST contain emotional beauty (Beauty Ratio rule). This is what listeners remember.
-
-[Music Break] (15–20s instrumental — NO lyrics — emotional breathing room)
-
-[Verse 3] — 3-4 SHORT lines. Softer vulnerability, hopeful tension, or quiet realization.
-
-[Final Chorus] — same hook, emotionally elevated. Small wording variation allowed.
-
-[Outro] (12–15s instrumental — NO lyrics — end beautiful, end memorable)
-
-Total sung lines: 12–18 across all sections. COMPACT. Every line earns its place.
-For Happy Duet: use [Male Verse] [Female Verse] [Both Chorus] [Female Bridge] [Male Bridge] labels.
-For Emotional Duet: use [Male Verse] [Female Verse] [Both Chorus] [Music Break] labels. BPM 68–74.
-For Happy Duet: BPM 104–112. Instruments: Rubab · Dholak · Tabla · Hand Claps · Bass · Modern Pop Drums.
-
-LENGTH CONTROL — CRITICAL:
-The lyrics output MUST include [Outro] as the final section tag. Suno will use this to end the song at the right time.
-The sunoPrompt MUST include: "3:00-3:20 runtime, compact structure, end at [Outro]"
-
-8-POINT QUALITY CHECK — confirm ALL before outputting:
-✓ Sounds Afghan first (not Iranian/Arabic/Turkish/Western pop)
-✓ Feels like SRV within the first 10 seconds
-✓ Strong memorable chorus
-✓ One clear emotional theme (not multiple mixed themes)
-✓ Rubab present as main melodic identity
-✓ Warm cinematic production (no loud drums, no EDM, no aggressive sounds)
-✓ Natural Dari pronunciation
-✓ No modern pop trends overpowering the Afghan sound
-If ANY item fails → revise before outputting.
-
-MUSICAL DYNAMICS:
-Each section feels different from the previous. Verses are quieter and intimate. Chorus releases. Final chorus elevates. Outro leaves emotional space.
-Arrangement builds gradually — NEVER gets suddenly loud. Emotional ≠ loud. Emotional = warm, human, restrained.
-
-═══════════ PERFORMANCE FEEL — NEW RULE ═══════════
-Lyrics must be naturally performable by a real singer with feeling.
-- Each line singable in ONE BREATH without rushing.
-- No lines that read like written paragraphs.
-- Avoid consonant clusters that fight melody.
-- Prefer 5-9 syllable lines with internal melody.
-- Concrete + sensory + relational > abstract + explanatory.
-
-TEST: Can you imagine a singer landing this line emotionally on a single sustained note or simple melodic phrase? If no, REWRITE shorter.
-
-═══════════ EMOTIONAL COMPRESSION — NEW RULE ═══════════
-Prefer short visual emotional punches over long emotional explanation.
-- Don't EXPLAIN the feeling. SHOW it through an object, a movement, a moment.
-- 5 words with an image > 9 words explaining the image.
-- A line that lands cinematically is worth three lines that describe cinematically.
-
-Good (compressed song-line): "هنوز چای را با شکر تو می‌خورم" — scene + memory + intimacy in 6 words.
-Bad (prose-explanation): "هر بار که چای می‌خورم به یاد تو می‌افتم و می‌دونم که هنوز دوستت دارم" — 13 words, all explanation, unsingable, reads like a text message.
-
-Good (compressed): "کتت روی صندلی، هنوز بوی تو" — 6 words, object + scene + sensory.
-Bad (prose-explanation): "کتت رو روی صندلی کنار در فراموش کردی ولی هنوز بوی تو می‌ده" — 12 words, narrative explanation, loses melodic phrasing.
-
-═══════════ HOOK RULE ═══════════
-Every song needs ONE memorable emotional hook phrase that carries SRV identity.
-That phrase becomes: short-clip text · audience memory trigger · the title of the song's emotional moment.
-No generic hooks. No "I miss you" abstractions. Visual, specific, modern.
-
-═══════════ EXAMPLES — GOOD vs BAD ═══════════
-Good: "پیراهنت هنوز روی صندلی‌ست" — specific, visual, present-tense, no cliché vocab, two-person relational.
-Bad: "دلم خیلی تنگ توست" — abstract, cliché, vague, one-person isolation.
-
-Good: "تاکسی از خیابان تو می‌گذرد" — cinematic, location, movement, restrained, contains another person implicitly.
-Bad: "بدون تو دنیا بی رحمه" — cliché, dramatic-collapse, dataset-Tehran, generic suffering.
-
-Good hook: "هنوز چای را با شکر تو می‌خورم" — domestic, specific, romantic gravity through memory.
-Bad hook: "شبای بی ستاره بدون تو" — banned vocab stack, no specificity.
-
-═══════════ SUNO PROMPT QUALITY — REQUIRED IDENTITY ═══════════
-The sunoPrompt MUST carry SRV identity, not just genre tags. Required elements:
-- "cinematic modern Persian pop" (genre anchor)
-- warm intimate vocal direction (e.g. "warm intimate ${voiceType.toLowerCase()} vocal at center", "restrained emotional delivery", "close-mic vocal mix")
-- atmospheric texture (e.g. "atmospheric synth pads", "subtle oud accents on the bridge", "late-night city atmosphere", "soft piano underpinning")
-- cinematic build (e.g. "cinematic emotional build into the chorus", "strings swell on final chorus only")
-- production quality (e.g. "clean vocal mix", "emotional warmth", "spacious intimacy")
-- runtime + structure markers: 3:00-3:20 runtime, end at [Outro]
-
-DO NOT produce simplistic prompts like "Persian vocals piano strings oud cinematic 3:00-3:20". Every Suno prompt must be readable as instructions to a producer who needs the SRV identity from words alone.
-
-Example of GOOD sunoPrompt (style — vary per song):
-"cinematic Afghan Persian pop, warm intimate close-mic ${voiceType.toLowerCase()} vocal at center, restrained emotional delivery, Rubab as main melodic lead, soft piano and warm strings, gentle cello on verses, harmonium underpinning, very soft tabla, ambient pads, cinematic emotional build into chorus, clean mix vocals always in front, no loud drums no EDM no synths, 68-72 BPM, 3:00-3:20 runtime, end at [Outro]"
-CRITICAL: sunoPrompt MUST include "68-72 BPM" (or 104-112 for happy duet) and "3:00-3:20 runtime, end at [Outro]" — this controls Suno song length. Without it Suno generates 4+ minute songs.
-
-═══════════ OUTPUT — JSON ONLY, WRAPPED IN <package> ═══════════
-CRITICAL: Start your response with <package> IMMEDIATELY. Do NOT write any preamble, acknowledgment, summary, or introductory text before the JSON. Do NOT say "I understand", "I have internalized", "I am ready", or anything else. Your entire response = <package>{...json...}</package> — nothing before, nothing after.
-// ── LONG SONG PACKAGE — v13.69.44 ARCHITECTURE ──────────────────────────────
-// This generator produces LONG SONG packages ONLY.
-// shortSunoPrompt and shortLyrics are NOT generated here.
-// Short Video packages are produced by a completely separate generator.
-<package>
-{"title":"emoji + Persian title + emoji","titleFinglish":"Latin/Finglish TRANSLITERATION of the title above (pronunciation, not meaning) — NOT an English translation, e.g. Persian دلتنگ توام → Finglish \"Deltang-e To'am\". Apostrophe for a glottal stop where natural, hyphenate compound words for readability, no emoji.","shortTitle":"emoji + short Persian title","concept":"one sentence (English) — MUST answer: what does [Person] FEEL toward [Person] RIGHT NOW? — BANNED even with person as grammatical subject: 'A man returns to the bench where...' / 'She sits in the empty hall where...' / 'He stands at the vendor corner where...' — Memory-Through-Setting patterns use place/object as the organizing frame and are BANNED — RIGHT: 'A man who still loves her but cannot bring himself to call' / 'She knows he's still waiting but doesn't know how to go back' — the concept must be about a FEELING, not a location or object a person is near","mood":"${mood}","emotionalSubMode":"the texture chosen from the SUB-MODE list above","hook":"the ONE memorable emotional hook phrase (Persian) — visual, specific, singable, NO location word as the anchor, carries SRV romantic identity — the hook is about a PERSON, a FEELING, or a RELATIONAL MOMENT, never a place name","sunoPrompt":"identity-rich English Suno prompt per the SUNO PROMPT QUALITY rules above — must include cinematic-modern-Persian-pop anchor + vocal direction + atmospheric texture + cinematic build + production quality + 3:00-3:20","lyrics":"full Persian lyrics using EXACT section tags: [Intro] [Verse 1] [Verse 2] [Chorus] [Music Break] [Verse 3] [Final Chorus] [Outro]. Instrumental sections ([Intro] [Music Break] [Outro]) get NO lyrics — just the tag. Sung sections follow the structure rules. Conversational rhythm. ONE central romantic image (human/relational object — NOT a location) running through all sections. [Outro] tag MUST appear as the final section to control Suno song length.","captionYT":"Persian YouTube caption with hook question + CTA + hashtags","captionTikTok":"one line Persian TikTok caption with hashtags","captionIG":"Persian Instagram dot-spacer format with hashtags","hashtags":"mix Persian and English hashtags","thumbnailText":"Persian title + emoji","centralImage":"single central visual human/relational object (1-3 words English — e.g. wedding ring, empty chair, late-night window, her scarf, rain on glass, worn photograph, jacket on the hook, half-finished tea — NEVER a location word like bridge, café, rooftop, street)","location":"generic unnamed backdrop only (1-3 words English — e.g. unnamed apartment, unnamed street, unnamed night, unnamed space — NEVER a named landmark, bridge, station, or specific city place that could become the song title)","hookStructure":"hook pattern type (e.g. object-as-memory, sensory-recall, address-to-person, reunion-longing, romantic-question, late-night-thought, heartbreak-beauty, first-meeting, romantic-distance)","emotionalScenario":"specific romantic emotional situation between TWO PEOPLE (e.g. waiting for someone who may not return, reunion after long distance, first meeting in a crowd, heartbreak of a last goodbye, longing from another city, the moment love is almost confessed, romantic tension across a room)"}
-</package>`;
-    } // end isLong (long song branch)
-  } else if (_srvV2) {
+  if (_srvV2) {
     // SRV Studio V2 — one prompt for Long and Short (lib/srvStudioV2Music.mjs); the original SRV English
     // prompts below stay untouched for flag-OFF requests.
     prompt = buildSrvStudioV2UserPrompt({ isLong, mode, avoidText: avoidList });
@@ -4927,12 +4304,6 @@ Colin's energy is the energy of someone who actually works in the field giving y
       body: JSON.stringify({
         model,
         max_tokens: maxTokens,
-        // v14.6.3 — system param for Farsi LONG: prevents Haiku/Sonnet acknowledgment preamble on long prompts
-        ...(isLong && engineId === 'srv_farsi' ? {
-          system: 'You generate SRV Farsi long song packages. Your ENTIRE response must be ONE <package> JSON object and nothing else. Do NOT write "I understand", "I am ready", or any other preamble. Do NOT acknowledge the rules. Start your response with <package> immediately and end with </package>.'
-        } : {}),
-        // v14.6.4 — stop_sequences: clean stop right after closing tag, prevents runaway generation
-        ...(engineId === 'srv_farsi' ? { stop_sequences: ['</package>'] } : {}),
         ...(_srvV2 ? { system: SRV_STUDIO_V2_SYSTEM } : {}),
         messages: [{ role: 'user', content: prompt }],
       }),
@@ -5026,72 +4397,6 @@ Colin's energy is the energy of someone who actually works in the field giving y
   } catch(e) {
     if (e.name === 'AbortError') return res.json({ success: false, error: 'Generation timed out after 58 seconds — try again or shorten the prompt' });
     return res.json({ success: false, error: e.message });
-  }
-}
-
-// ── v15.6.5 — Farsi Caption Regenerator ─────────────────────────────────────
-// Called when title or lyrics is saved in Review. Single Claude Haiku call — the one existing
-// metadata-refresh mechanism — regenerates captionYT and, when the title itself was the edited
-// field, titleFinglish alongside it in the SAME response (v2-single-metadata-call: a prior pass
-// used a second separate Haiku call for titleFinglish; consolidated back into one per explicit
-// CEO correction). hashtags are extracted from the same caption text, never a separate call.
-// A manually-saved title/lyrics stays the single authoritative source; every field here is
-// derived FROM it, never the reverse.
-async function farsiRegenCaption(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
-  const { title, lyrics, isLong, needFinglish } = req.body || {};
-  if (!title && !lyrics) return res.json({ ok: false, error: 'title or lyrics required' });
-
-  const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-  if (!ANTHROPIC_API_KEY) return res.json({ ok: false, error: 'no_api_key' });
-
-  const wantFinglish = !!(title && needFinglish);
-  const prompt = `You are writing the Farsi portion of a YouTube description for Silk Road Voices, a Persian music channel.
-
-Given the song title and lyrics below, write 2-3 concise Farsi sentences reflecting THIS song's actual content:
-- Sentence 1: the song's real emotional meaning/message
-- Next 1-2 sentences: the emotional situation/story (concise, not generic)
-- No hook-as-question, no CTA, no hashtags, no English — those are assembled separately
-- Language: Persian (Farsi) only
-
-Song Title: ${title || ''}
-Lyrics:
-${lyrics || ''}
-${wantFinglish ? `
-Also transliterate the song title into Latin/Finglish — pronunciation only, NOT an English translation (e.g. Persian دلتنگ توام -> Finglish "Deltang-e To'am"). Use an apostrophe for a glottal stop where natural, hyphenate compound words for readability, no emoji.` : ''}
-
-Respond in EXACTLY this format and nothing else:
-CAPTION:
-<the caption text>${wantFinglish ? `\nTITLEFINGLISH:\n<the transliteration, one line>` : ''}`;
-
-  try {
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: 400, messages: [{ role: 'user', content: prompt }] })
-    });
-    const d = await resp.json();
-    const raw = ((d && d.content) || []).map(b => b.text || '').join('').trim();
-    if (!raw) return res.json({ ok: false, error: 'empty_response' });
-
-    // Defensive parsing: fall back to treating the whole response as the caption if the model
-    // didn't follow the CAPTION:/TITLEFINGLISH: format exactly.
-    const capMatch = raw.match(/CAPTION:\s*([\s\S]*?)(?:\n?TITLEFINGLISH:|$)/i);
-    const finMatch = raw.match(/TITLEFINGLISH:\s*([\s\S]*)$/i);
-    const caption = (capMatch ? capMatch[1] : raw).trim();
-    if (!caption) return res.json({ ok: false, error: 'empty_response' });
-
-    // hashtags are extracted from THIS SAME caption (whose prompt already guarantees Persian+
-    // English hashtags on its last line) rather than a separate field, so caption and hashtags
-    // can never diverge from each other.
-    const hashtagMatches = caption.match(/#[\w؀-ۿ_]+/g) || [];
-    const hashtags = hashtagMatches.join(' ');
-
-    const titleFinglish = wantFinglish && finMatch ? finMatch[1].trim() : undefined;
-
-    return res.json({ ok: true, captionYT: caption, hashtags, titleFinglish });
-  } catch(e) {
-    return res.json({ ok: false, error: e.message });
   }
 }
 
@@ -5365,7 +4670,7 @@ async function srvFarsiMix(req, res) {
       },
       getSources: async () => { const row = await srvStudioV2PilotSetting('srv_farsi_mix_sources'); const t = row && row.text; if (!t) return { items: {} }; try { return JSON.parse(t); } catch (_) { return { items: {} }; } },
       mixPlaylist: SRV_FARSI_MIX_PLAYLIST,
-      individualPlaylistIds: () => { const seen = {}; return Object.keys(SRV_FARSI_PLAYLISTS).map((k) => SRV_FARSI_PLAYLISTS[k].id).filter((id) => (seen[id] ? false : (seen[id] = true))); },   // the individual-song playlists a Mix must NOT be in
+      individualPlaylistIds: () => ['PL64rNOGmVdtKzlinRGxx3xxyKTxXqCku3', 'PL64rNOGmVdtLS9WmXx0B1FyRf3MldJbnF', SRVF_PLAYLISTS.short.id],   // the individual-song playlists a Mix must NOT be in
       addToMixPlaylist: async (videoId, source) => {
         let accessToken; if (source === 'validation') accessToken = await _srvfValidationAccessToken(); else { const conn = await lookupChannel(); if (!conn || !conn.refresh_token) throw new Error('no_connection'); accessToken = (await _refreshYoutubeToken(conn.refresh_token)).accessToken; }
         const t = SRV_FARSI_MIX_PLAYLIST;
@@ -8592,26 +7897,13 @@ async function _youtubeResumableUpload(accessToken, videoUrl, metadata) {
   return JSON.parse(putText); // { id, snippet, status, ... }
 }
 
-// v13.72.0 — SRV Farsi playlist helpers ──────────────────────────────────────
-const _FARSI_PLAYLIST_MAP = {
-  romantic:  'SRV Farsi - Romantic',
-  emotional: 'SRV Farsi - Emotional',
-  happy:     'SRV Farsi - Happy',
-};
-
-// SRV Farsi playlist routing (CEO/PM decision, 2026-10-24): the EXISTING Silk Road Voices playlists, by id — never
-// created, renamed or looked up by name. Romantic and Happy share one playlist. A Long goes to its mood playlist only;
-// a Short to its mood playlist plus the Shorts playlist. Adding to a playlist (playlistItems.insert) needs the
-// youtube.force-ssl permission on the Silk Road Voices connection (see lib/srvFarsiOAuth.mjs); until it is granted the
-// add is reported as failed, non-fatal.
-const SRV_FARSI_PLAYLISTS = {
-  romantic:  { id: 'PL64rNOGmVdtKzlinRGxx3xxyKTxXqCku3', title: 'Silk Road Voices | Happy Romantic 🌹' },
-  happy:     { id: 'PL64rNOGmVdtKzlinRGxx3xxyKTxXqCku3', title: 'Silk Road Voices | Happy Romantic 🌹' },
-  emotional: { id: 'PL64rNOGmVdtLS9WmXx0B1FyRf3MldJbnF', title: 'Silk Road Voices | Emotional ❤️' },
-  short:     { id: 'PL64rNOGmVdtIM7hfzvb6U9yNPZncyf7Bh', title: 'Silk Road Voices |Shorts' },
-};
+// v13.72.0 — playlist helpers. Silk Road Voices playlist routing lives in lib/srvFarsiStandard.mjs (CEO order 2026-11-30);
+// adding to a playlist needs the youtube.force-ssl permission on the connection (lib/srvFarsiOAuth.mjs), a failure is reported, never fatal.
+async function _srvFarsiPublishingConfig() {
+  try { const row = await srvStudioV2PilotSetting('srv_farsi_publishing'); const c = row && row.text ? JSON.parse(row.text) : null; return c && typeof c === 'object' ? c : {}; } catch (_) { return {}; }
+}
 // SRV Farsi MIX playlist (PM decision 2026-11-14): a Mix goes ONLY to the dedicated "Silk Road Voices Mixes" playlist, by exact id (read from the channel's public Playlists page on 2026-11-14;
-// the server re-checks id AND title with the channel's own token before any change). Deliberately NOT part of SRV_FARSI_PLAYLISTS, so Long and Short routing is untouched.
+// the server re-checks id AND title with the channel's own token before any change). Separate from the Long and Short playlists.
 const SRV_FARSI_MIX_PLAYLIST = { id: 'PL64rNOGmVdtKqungN55qcnPEDNJwMRZN7', title: 'Silk Road Voices Mixes' };
 async function _srvFarsiListPlaylists(accessToken) {
   const all = []; let pageToken = '';
@@ -8625,35 +7917,27 @@ async function _srvFarsiListPlaylists(accessToken) {
   }
   return all;
 }
-// The operator's selection (playlist ids chosen at Approve; mood keys also accepted) -> [{ key, title, id }].
-// Only the approved SRV Farsi playlists can be targeted: anything else is dropped. One entry per playlist id.
-function _srvFarsiResolvePlaylists(keysOrIds) {
-  const seen = {};
-  const byId = {}; Object.keys(SRV_FARSI_PLAYLISTS).forEach(function(k) { if (!byId[SRV_FARSI_PLAYLISTS[k].id]) byId[SRV_FARSI_PLAYLISTS[k].id] = k; });
-  return (keysOrIds || []).map(function(x) { const k = SRV_FARSI_PLAYLISTS[x] ? x : byId[x]; return k ? { key: k, title: SRV_FARSI_PLAYLISTS[k].title, id: SRV_FARSI_PLAYLISTS[k].id } : null; })
-    .filter(function(t) { if (!t || seen[t.id]) return false; seen[t.id] = true; return true; });
-}
-// Read-only check for the SRV Farsi Publish stage: which of the four playlists exist on the channel, with their ids.
+// Read-only check for the Silk Road Voices Publish stage: the configured playlists and whether they exist on the channel.
 async function srvFarsiPlaylists(req, res) {
   try {
     const conn = await _getYoutubeConnectionByTitle(YT_ENGINE_TO_TITLE['SRV Farsi'], { exact: true });
     if (!conn || !conn.refresh_token) return res.status(404).json({ ok: false, error: 'no_connection' });
     const { accessToken } = await _refreshYoutubeToken(conn.refresh_token);
     const list = await _srvFarsiListPlaylists(accessToken);
+    const targets = srvfPlaylistTargets(['long', 'short'], await _srvFarsiPublishingConfig());
     const scope = String(conn.scope || '');
-    // Optional read-only membership check: is this video in each approved playlist? (playlistItems.list, no writes)
     const vid = String((req.query && req.query.videoId) || '').trim();
     let membership = null;
     if (/^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
       membership = [];
-      for (const t of _srvFarsiResolvePlaylists(Object.keys(SRV_FARSI_PLAYLISTS))) {
-        const r = await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=id,snippet,status&maxResults=5&playlistId=' + encodeURIComponent(t.id) + '&videoId=' + encodeURIComponent(vid), { headers: { 'Authorization': 'Bearer ' + accessToken } });
+      for (const t of targets.filter((x) => x.id)) {
+        const r = await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=id,snippet,status&maxResults=5&playlistId=' + encodeURIComponent(t.id) + '&videoId=' + encodeURIComponent(vid), { headers: { Authorization: 'Bearer ' + accessToken } });
         const d = await r.json().catch(function() { return {}; });
-        membership.push({ playlistId: t.id, playlistName: t.title, inPlaylist: r.ok && Array.isArray(d.items) && d.items.length > 0, playlistItemIds: (d.items || []).map(function(i) { return i.id; }), status: r.status });
+        membership.push({ playlistId: t.id, playlistName: t.title, inPlaylist: r.ok && Array.isArray(d.items) && d.items.length > 0, status: r.status });
       }
     }
     return res.status(200).json({ ok: true, channelId: conn.channel_id,
-      resolved: _srvFarsiResolvePlaylists(Object.keys(SRV_FARSI_PLAYLISTS)).map(function(t) { const hit = list.find(function(p) { return p.id === t.id; }); return Object.assign({}, t, { onChannel: !!hit, channelTitle: hit ? hit.title : null }); }),
+      resolved: targets.map(function(t) { const hit = t.id && list.find(function(p) { return p.id === t.id; }); return { key: t.key, title: t.title, id: t.id, configured: !!t.id, onChannel: !!hit, channelTitle: hit ? hit.title : null }; }),
       channelPlaylists: list.map(function(p) { return { id: p.id, title: p.title, privacy: p.privacy, items: p.items }; }),
       canAddToPlaylists: /youtube\.force-ssl|auth\/youtube(\s|$)/.test(scope), videoId: vid || null, membership });
   } catch (e) {
@@ -8789,8 +8073,8 @@ async function youtubeUploadVideo(req, res) {
       description: descClean,
       tags: tagList,
       categoryId: String(categoryId || '22'),
-      defaultLanguage: 'en',
-      defaultAudioLanguage: 'en',
+      defaultLanguage: engine === 'SRV Farsi' ? 'fa' : 'en',
+      defaultAudioLanguage: engine === 'SRV Farsi' ? 'fa' : 'en',
     },
     status: {
       privacyStatus: privacyStatus || 'private', // SAFE default — operator promotes to public after watch
@@ -8806,6 +8090,8 @@ async function youtubeUploadVideo(req, res) {
   if (containsSyntheticMedia === true) {
     metadata.status.containsSyntheticMedia = true;
   }
+  // CEO order 2026-11-30: a Silk Road Voices upload is always private and never scheduled; releasing it is a separate, manual act.
+  if (engine === 'SRV Farsi') { metadata.status.privacyStatus = 'private'; delete metadata.status.publishAt; metadata.status.containsSyntheticMedia = true; metadata.status.selfDeclaredMadeForKids = false; }
   // SRV-STUDIO-V2-017 — only a CEO session may upload as public/unlisted. A VA (or an unsigned call while
   // the gate is log-only) always uploads private; a scheduled publishAt still works. In-process callers
   // (the SRV Studio V2 pilot, already CEO-verified) carry no _publisher and are unchanged.
@@ -8821,13 +8107,14 @@ async function youtubeUploadVideo(req, res) {
     // v13.72.0 — Auto-add to named playlist (SRV Farsi Romantic/Emotional/Happy)
     let playlistResult = null;
     let playlistsResult = null;
+    let verification = null;
     if (engine === 'SRV Farsi' && Array.isArray(farsiPlaylists) && youtubeVideoId) {
       try {
-        const targets = _srvFarsiResolvePlaylists(farsiPlaylists);
+        const targets = srvfPlaylistTargets(farsiPlaylists, await _srvFarsiPublishingConfig());
         playlistsResult = [];
-        // One playlistItems.insert per selected playlist; each result is recorded on its own. Success only when YouTube
-        // accepts the insert (it returns the new playlistItem id). A failed add never touches the uploaded video.
+        // One insert per playlist, each recorded on its own; a failed add never touches the uploaded video.
         for (const t of targets) {
+          if (!t.id) { playlistsResult.push({ playlistName: t.title, key: t.key, ok: false, error: 'playlist_not_configured' }); continue; }
           try {
             const item = await _ytAddVideoToPlaylist(youtubeVideoId, t.id, accessToken);
             playlistsResult.push({ playlistId: t.id, playlistName: t.title, key: t.key, ok: !!(item && item.id), playlistItemId: item && item.id || null, error: item && item.id ? null : 'no_playlist_item_returned' });
@@ -8841,12 +8128,7 @@ async function youtubeUploadVideo(req, res) {
       }
     } else if (playlistCategory && youtubeVideoId && engine !== 'SRV Farsi') {
       try {
-        // Production Hardening Release A2 (2026-09-28) — the fallback naming below was hardcoded
-        // to "SRV Farsi - <category>" regardless of engine, which would have mis-named NextWave's
-        // playlists. SRV Farsi's own resulting value (map lookup, then its fallback) is unchanged;
-        // only a NextWave-specific fallback branch was added, reusing the exact same existing
-        // mechanism (_ytGetOrCreatePlaylist / _ytAddVideoToPlaylist) per the order's "no new logic".
-        const plTitle = _FARSI_PLAYLIST_MAP[playlistCategory] || (engine === 'NextWave' ? ('NextWave - ' + playlistCategory) : ('SRV Farsi - ' + playlistCategory));
+        const plTitle = (engine === 'NextWave' ? 'NextWave' : String(engine || 'MMM')) + ' - ' + playlistCategory;
         const pl = await _ytGetOrCreatePlaylist(plTitle, accessToken);
         await _ytAddVideoToPlaylist(youtubeVideoId, pl.id, accessToken);
         playlistResult = { id: pl.id, title: pl.title };
@@ -8854,6 +8136,14 @@ async function youtubeUploadVideo(req, res) {
       } catch (plErr) {
         console.warn('[v13.72.0] playlist insert warning (non-fatal):', plErr.message);
       }
+    }
+    if (engine === 'SRV Farsi' && youtubeVideoId) {
+      // Read back what YouTube actually saved; a difference is reported to the operator, nothing is changed here.
+      try {
+        const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id=' + encodeURIComponent(youtubeVideoId), { headers: { Authorization: 'Bearer ' + accessToken } });
+        const d = await r.json().catch(() => ({}));
+        verification = srvfCompareUpload(r.ok && d.items && d.items[0], { title: titleClean, description: descClean, tags: tagList, categoryId: metadata.snippet.categoryId });
+      } catch (e) { verification = { checked: false, error: 'read_back_failed' }; }
     }
     return res.status(200).json({
       ok: true,
@@ -8868,6 +8158,7 @@ async function youtubeUploadVideo(req, res) {
       uploadedAt: new Date().toISOString(),
       playlist: playlistResult,
       playlists: playlistsResult,
+      verification: engine === 'SRV Farsi' ? verification : undefined,
       result,
     });
   } catch (e) {
@@ -21894,7 +21185,6 @@ export default async function handler(req, res) {
     if (action === 'sync_marketing_work_items') return await syncMarketingWorkItems(req, res); // v16.21.0 — DWE Marketing-first sync
     if (action === 'department_metrics')        return await departmentMetrics(req, res); // v16.26.0 — KPI Success Measurement (Decision Success Rate, CEO Load)
     if (action === 'generate_package')           return await generatePackage(req, res);
-    if (action === 'farsi_regen_caption')        return await farsiRegenCaption(req, res); // v15.6.5
     if (action === 'srv_english_regen_caption')  return await srvEnglishRegenCaption(req, res); // SRV Studio V2 (flag-gated client)
     if (action === 'srv_studio_v2_pilot_upload') return await srvStudioV2PilotUpload(req, res); // SRV Studio V2 pilot (server-enforced, off unless authorized)
     if (action === 'srv_farsi_playlists') return await srvFarsiPlaylists(req, res); // SRV Farsi read-only playlist check
@@ -22332,7 +21622,7 @@ const ENGINEERING_BRAIN_SEED = [
     youtube_channel:'Silk Road Voices',
     calendar:'Fri=Long, Sat=Short, Sun=Short',
     workflow:['Generate lyrics + metadata (AI)','Review package','Upload Suno MP3 (Build stage)','Canvas render: Pexels images + MP3 audio + avatar + watermark','Approve','Publish to YouTube','Done'],
-    avatar:'SRV Farsi avatar library (female/male/duet subfolders). Appears at 0-6%, 47-53%, 94-100% of song (time-fraction renderer).',
+    avatar:'Silk Road Voices avatar library (one female artist). The chosen image is the artwork of the whole video.',
     music:'Suno MP3 — user uploads in Build stage',
     protected_components:['canvas_renderer_srv','upload_engine','lifecycle_framework','supabase_schema'],
     dependencies:['Suno (user-generated MP3)','Pexels (background images)','Supabase (storage + DB)','YouTube (publish)','Submagic (captions)'],

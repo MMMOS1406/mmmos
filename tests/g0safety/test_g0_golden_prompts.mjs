@@ -23,7 +23,7 @@ try {
   const genCall = async (mod, body) => { Math.random = seeded(); resetWorld(); const res = mkRes(); await mod.default({ method: 'POST', headers: {}, body }, res); return { json: JSON.stringify(world.anthropic), code: res.code, n: world.anthropic.length }; };
 
   /* ───────── api/ops.js generate_package (Factory path) ───────── */
-  const OPS_CASES = [['srv_farsi', 'Female Voice — Romantic', 'short', {}], ['srv_farsi', 'Female Voice — Romantic', 'long', {}], ['srv_english', 'Love', 'short', {}], ['srv_english', 'Love', 'long', {}], ['srv_english', 'Love', 'short', { srvStudioV2: true }], ['srv_english', 'Love', 'long', { srvStudioV2: true }]];
+  const OPS_CASES = [['srv_english', 'Love', 'short', {}], ['srv_english', 'Love', 'long', {}], ['srv_english', 'Love', 'short', { srvStudioV2: true }], ['srv_english', 'Love', 'long', { srvStudioV2: true }]];
   for (const [engineId, mode, contentFormat, extra] of OPS_CASES) {
     const tag = `ops ${engineId}/${contentFormat}${extra.srvStudioV2 ? '/V2' : ''}`; const base = (m) => ({ action: 'generate_package', ceo: true, ceoHeader: true, body: { engineId, mode, contentFormat, ...extra, existingMemory: m } });
     const bBoth = await run(ops.base, base([...ANTI, ...LEARN])), bAnti = await run(ops.base, base(ANTI)), cBoth = await run(ops.cur, base([...ANTI, ...LEARN])), cAnti = await run(ops.cur, base(ANTI));
@@ -40,11 +40,11 @@ try {
     const b = await run(ops.base, a([...ANTI, ...LEARN])), c = await run(ops.cur, a([...ANTI, ...LEARN]));
     check(`E ops nextwave/${fmt}: byte-identical to main even with learning entries present (unrelated business unchanged)`, b.json === c.json && b.n >= 1, sha(b.json)); }
   /* string-form legacy memory (non-array) is untouched */
-  { const a = { action: 'generate_package', ceo: true, ceoHeader: true, body: { engineId: 'srv_farsi', mode: 'Female Voice — Romantic', contentFormat: 'short', existingMemory: 'old string memory' } }; const b = await run(ops.base, a), c = await run(ops.cur, a);
+  { const a = { action: 'generate_package', ceo: true, ceoHeader: true, body: { engineId: 'srv_english', mode: 'Love', contentFormat: 'short', existingMemory: 'old string memory' } }; const b = await run(ops.base, a), c = await run(ops.cur, a);
     check('E ops non-array (legacy string) memory: byte-identical to main', b.json === c.json && b.n >= 1); }
 
   /* ───────── api/generate.js (Task path) ───────── */
-  const GEN_CASES = [['SRV Farsi', 'Female Voice — Romantic', 'short', {}], ['SRV Farsi', 'Female Voice — Romantic', 'long', {}], ['SRV English', 'Love', 'short', { srvStudioV2: true }], ['SRV English', 'Love', 'long', { srvStudioV2: true }], ['SRV English', 'Love', 'short', {}]];
+  const GEN_CASES = [['SRV English', 'Love', 'short', { srvStudioV2: true }], ['SRV English', 'Love', 'long', { srvStudioV2: true }], ['SRV English', 'Love', 'short', {}]];
   for (const [engine, mood, contentFormat, extra] of GEN_CASES) {
     const tag = `generate ${engine}/${contentFormat}${extra.srvStudioV2 ? '/V2' : '/legacy'}`; const body = (r) => ({ engine, mood, platform: 'YouTube', contentType: contentFormat === 'long' ? 'Long' : 'Short', contentFormat, taskName: 'Test', recentPackages: r, ...extra });
     const bBoth = await genCall(gen.base, body([...PKG, ...PKG_LEARN])), bAnti = await genCall(gen.base, body(PKG)), cBoth = await genCall(gen.cur, body([...PKG, ...PKG_LEARN])), cAnti = await genCall(gen.cur, body(PKG));
@@ -54,17 +54,16 @@ try {
     check(`C ${tag}: branch(anti-repetition + learning) is byte-identical to main(anti-repetition only)`, cBoth.json === bAnti.json, sha(cBoth.json) + ' vs ' + sha(bAnti.json));
     check(`D ${tag}: with no learning entries the request is byte-identical to main`, cAnti.json === bAnti.json, sha(cAnti.json));
   }
-  /* SRV Farsi Creative V2 (flag on): independent of recentPackages — identical to main, with or without learning entries */
-  { const body = (r) => ({ engine: 'SRV Farsi', srvFarsiCreativeV2: true, artist: 'Female', mood: 'Romantic', format: 'Long', attempt: 1, feedback: [], taskName: 'T', recentPackages: r });
-    const b1 = await genCall(gen.base, body([...PKG, ...PKG_LEARN])), c1 = await genCall(gen.cur, body([...PKG, ...PKG_LEARN])), c0 = await genCall(gen.cur, body([]));
-    check('E Farsi Creative V2: the V2 handler really called the model (>=1 request) and the request is identical to main (with learning entries) and identical with none — V2 never consumes recentPackages', b1.n >= 1 && b1.json === c1.json && c1.json === c0.json, `calls ${b1.n}/${c1.n}/${c0.n}`);
-    check('E Farsi Creative V2: no learning sentinel in the V2 request', !/SENTINEL|9999/.test(c1.json)); }
+  /* Silk Road Voices (CEO order 2026-11-30): the legacy prompts are gone; the shared path refuses it and never consumes recentPackages */
+  { const r = await run(ops.cur, { action: 'generate_package', ceo: true, ceoHeader: true, body: { engineId: 'srv_farsi', mode: 'Female', contentFormat: 'long', existingMemory: [...ANTI, ...LEARN] } });
+    check('E Silk Road Voices: the shared factory path is refused without a model call', r.code === 410 && r.n === 0, r.code + '/' + r.n);
+    const g = await genCall(gen.cur, { engine: 'SRV Farsi', contentFormat: 'long', recentPackages: [...PKG, ...PKG_LEARN] });
+    check('E Silk Road Voices: no learning sentinel or recent package reaches its songwriter', !/SENTINEL|9999|Quiet Window Light/.test(g.json)); }
   /* unrelated business through the Task path */
   { const body = { engine: 'NextWave', mood: 'Finance', platform: 'YouTube', contentType: 'Short', contentFormat: 'short', taskName: 'T', recentPackages: [...PKG, ...PKG_LEARN] }; const b = await genCall(gen.base, body), c = await genCall(gen.cur, body);
     check('E generate NextWave: byte-identical to main even with learning entries present', b.json === c.json); }
   /* cross-business: SRV English prompt never carries SRV Farsi memory and vice versa (the request body only has its own memory by construction; assert the sentinel mood never crosses) */
   { const eng = await genCall(gen.cur, { engine: 'SRV English', mood: 'Love', platform: 'YouTube', contentType: 'Short', contentFormat: 'short', taskName: 'T', srvStudioV2: true, recentPackages: [{ title: 'ENGLISH-ONLY-TITLE', source: 'local_package', mood: 'x', concept: 'y', hook: 'z' }] });
-    const far = await genCall(gen.cur, { engine: 'SRV Farsi', mood: 'Female Voice — Romantic', platform: 'YouTube', contentType: 'Short', contentFormat: 'short', taskName: 'T', recentPackages: [{ title: 'FARSI-ONLY-TITLE', source: 'local_package', mood: 'x', concept: 'y', hook: 'z' }] });
-    check('isolation: each engine prompt contains only its own supplied memory', eng.json.includes('ENGLISH-ONLY-TITLE') && !eng.json.includes('FARSI-ONLY-TITLE') && far.json.includes('FARSI-ONLY-TITLE') && !far.json.includes('ENGLISH-ONLY-TITLE')); }
+    check('isolation: the SRV Studio prompt contains only its own supplied memory', eng.json.includes('ENGLISH-ONLY-TITLE') && !eng.json.includes('FARSI-ONLY-TITLE')); }
 } finally { cleanup(); }
 process.exit(done() ? 1 : 0);
