@@ -47,6 +47,7 @@ import { acquire as _cronLockAcquire, release as _cronLockRelease, captureOutcom
 import { srv2RunPilotUpload, srv2RunVaUpload, srv2RunRetitleJob, srv2RunProductionUpload, srv2CompareUpload } from '../lib/srvStudioV2Pilot.mjs'; // SRV Studio V2 (E3 pilot; 023 VA allowance + one-time retitle), server-enforced
 import { srv2EnsurePlaylist, srv2RunPlaylistSync, srv2YouTubeAdapter } from '../lib/srvStudioV2Playlists.mjs'; // SRV-STUDIO-V2-030 SRV Studio playlists (verified IDs only)
 import { srv2RunMixOp, srv2MixYouTubeAdapter } from '../lib/srvStudioV2MixServer.mjs'; // SRV-STUDIO-V2-033 Monthly Mix (off unless app_settings.srv_studio_v2_mix is enabled)
+import { modelRequest, modelReply } from '../lib/modelRequest.mjs';
 import { srvfPlaylistTargets, srvfCompareUpload, SRVF_PLAYLISTS } from '../lib/srvFarsiStandard.mjs'; // Silk Road Voices publishing standard (CEO order 2026-11-30)
 import { srvfRunMixOp, srvfVerifyAdapter } from '../lib/srvFarsiMixServer.mjs'; // SRV Farsi Mix (CEO order 2026-11-12): integrated private-first chunked YouTube upload; OFF unless app_settings.srv_farsi_mix enables it
 import * as NWFP from '../projects/nextwave-finance-pilot/lib/pilotState.mjs'; // 049 — NextWave Finance Pilot L1 state + L2 CEO status (pure logic in the pilot's own folder)
@@ -4292,7 +4293,8 @@ Colin's energy is the energy of someone who actually works in the field giving y
     // Short-form keeps Sonnet for higher creative quality on hooks/lyrics/captions.
     // v14.6.3 — SRV Farsi long: system param prevents acknowledgment mode; Haiku is safe + fast
     // v14.6.4 — reverted Farsi long back to Haiku: Sonnet hit 58s abort race on Female Emotional (empty content)
-    const model = isLong ? 'claude-haiku-4-5-20251001' : 'claude-sonnet-4-5';
+    // SRV Studio short-form moved to claude-sonnet-5-5 (claude-sonnet-4-5 was retired on 2026-11-30); other engines are unchanged.
+    const model = isLong ? 'claude-haiku-4-5-20251001' : engineId === 'srv_english' ? 'claude-sonnet-5-5' : 'claude-sonnet-4-5';
     const maxTokens = isLong ? 4000 : 4000; // v13.69.25 — 900-1000 word script needs ~2500 tokens + JSON; 4000 safe ceiling. Haiku is fast enough.
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -4301,12 +4303,7 @@ Colin's energy is the energy of someone who actually works in the field giving y
         'x-api-key': ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01',
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        ...(_srvV2 ? { system: SRV_STUDIO_V2_SYSTEM } : {}),
-        messages: [{ role: 'user', content: prompt }],
-      }),
+      body: JSON.stringify(modelRequest({ model, maxTokens: model === 'claude-sonnet-5-5' ? 6000 : maxTokens, system: _srvV2 ? SRV_STUDIO_V2_SYSTEM : '', user: prompt })),
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -6997,11 +6994,11 @@ Return STRICT JSON only, wrapped in <metadata> tags. Schema:
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 1200, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify(modelRequest({ model: 'claude-sonnet-5-5', maxTokens: 2000, user: prompt })),
     });
     if (claudeRes.ok) {
       const d = await claudeRes.json();
-      const text = (d.content && d.content[0] && d.content[0].text) || '';
+      const text = modelReply(d).text;
       const m = text.match(/<metadata>([\s\S]*?)<\/metadata>/);
       if (m) {
         try { metadata = JSON.parse(m[1]); } catch (e) { metadata = { raw: m[1], parse_error: e.message }; }
