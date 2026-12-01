@@ -22264,14 +22264,24 @@ async function _srvRenderVideo(opts){
       ctx.direction='rtl'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.font=_titleFontStr(fit.fontSize); ctx.fillStyle=ink;
       // a razor-sharp light-on-dark edge rings into a dark outline when the video is shown small; 1.2 px (at 1920) stops it
       if(_farsiInk==='light')ctx.filter='blur('+(1.2*W/1920).toFixed(2)+'px)';
-      fit.lines.forEach(function(l,i){ctx.fillText(l,mid,y+i*lineH);});
+      // Nastaliq glyphs are far taller than their font size: a second line starts below the measured depth of the first
+      let lineY=y, glyphBottom=y;
+      fit.lines.forEach(function(l,i){
+        const m=ctx.measureText(l);
+        if(i)lineY=Math.max(lineY+lineH,glyphBottom+Math.round(fit.fontSize*0.10)+Math.ceil(m.actualBoundingBoxAscent||0));
+        ctx.fillText(l,mid,lineY);
+        glyphBottom=lineY+(m.actualBoundingBoxDescent||lineH);
+      });
       ctx.restore();
-      y+=fit.lines.length*lineH;
+      y=fit.lines.length>1?Math.max(lineY+lineH,Math.ceil(glyphBottom)):y+lineH;
       ctx.save(); ctx.direction='ltr'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle=soft;
       if(titleFinglish){
         ctx.font=`500 ${Math.round(W*0.0205)}px 'Vazirmatn', sans-serif`;
         try{ctx.letterSpacing=Math.round(W*0.0042)+'px';}catch(_){}
-        ctx.fillText(String(titleFinglish).toUpperCase(),mid,y+Math.round(W*0.008));
+        // a long Latin title is scaled down so it never leaves its side of the frame
+        const finK=Math.min(1,(titleW-pad*2)/(ctx.measureText(String(titleFinglish).toUpperCase()).width||1));
+        if(finK<1){ ctx.font=`500 ${Math.floor(W*0.0205*finK)}px 'Vazirmatn', sans-serif`; try{ctx.letterSpacing=Math.floor(W*0.0042*finK)+'px';}catch(_){} }
+        ctx.fillText(String(titleFinglish).toUpperCase(),mid,y+Math.round(W*0.008),titleW-pad*2);
         y+=finH;
       }
       ctx.font=`600 ${Math.round(W*0.0125)}px 'Vazirmatn', sans-serif`;
@@ -22335,7 +22345,12 @@ async function _srvRenderVideo(opts){
       const _finY=_genreY-Math.round(W*0.046);
       const _fit=_srvFitFarsiTitle(ctx,_rawTitle,cW-_cPad*2,Math.round(W*0.088),Math.round(W*0.056),_titleFontStr);
       const _tLH=Math.round(_fit.fontSize*1.28);
-      const _lastBase=(titleFinglish?_finY:_genreY)-Math.round(_fit.fontSize*0.86);
+      // the title's own descenders (e.g. a final م) must clear the line under it, so the baseline uses the measured glyph depth
+      ctx.save(); ctx.direction='rtl'; ctx.font=_titleFontStr(_fit.fontSize);
+      const _desc=ctx.measureText(_fit.lines[_fit.lines.length-1]||'').actualBoundingBoxDescent||0;
+      ctx.restore();
+      const _underTop=titleFinglish?_finY-Math.round(W*0.022):_genreY-Math.round(W*0.015);
+      const _lastBase=Math.min((titleFinglish?_finY:_genreY)-Math.round(_fit.fontSize*0.86),_underTop-Math.round(W*0.012)-Math.ceil(_desc));
       const pT=_in(0.70,1.55);
       ctx.save();
       ctx.globalAlpha=pC*pT; ctx.translate((1-pT)*W*0.10,0);                       // title: from the right
@@ -22349,7 +22364,10 @@ async function _srvRenderVideo(opts){
         ctx.direction='ltr'; ctx.textAlign='center'; ctx.fillStyle='rgba(253,246,232,0.9)';
         ctx.font=`600 ${Math.round(W*0.027)}px 'Vazirmatn', sans-serif`;
         try{ctx.letterSpacing=Math.round(W*0.008)+'px';}catch(_){}
-        ctx.fillText(String(titleFinglish).toUpperCase(),W/2,_finY);
+        // a long Latin title is scaled down (letters and spacing together) so it stays inside the card
+        const _finK=Math.min(1,(cW-_cPad*2)/(ctx.measureText(String(titleFinglish).toUpperCase()).width||1));
+        if(_finK<1){ ctx.font=`600 ${Math.floor(W*0.027*_finK)}px 'Vazirmatn', sans-serif`; try{ctx.letterSpacing=Math.floor(W*0.008*_finK)+'px';}catch(_){} }
+        ctx.fillText(String(titleFinglish).toUpperCase(),W/2,_finY,cW-_cPad*2);
         try{ctx.letterSpacing='0px';}catch(_){}
         ctx.restore();
       }
