@@ -19571,7 +19571,7 @@ const SRV_FARSI_SHORT_MIN_SEC=25, SRV_FARSI_SHORT_MAX_SEC=35, SRV_FARSI_SHORT_DE
 const SRV_FARSI_SHORT_SOURCE_MIN_SEC=120;
 // Build label shown in the Short panel. A tab that loaded the app before a new preview/production build keeps running
 // the old code until it is reloaded; Create checks the deployed page first and refuses to run from an outdated tab.
-const SRV_FARSI_UI_BUILD='srvf-2026-12-01-a';
+const SRV_FARSI_UI_BUILD='srvf-2026-12-04-a';
 async function _srvFarsiPageIsCurrent(){
   try{ const r=await fetch(location.pathname||'/',{cache:'no-store'}); if(!r.ok)return null; const t=await r.text();
     return t.indexOf("const SRV_FARSI_UI_BUILD='"+SRV_FARSI_UI_BUILD+"'")>=0; }catch(_){ return null; } // null = could not check (do not block)
@@ -21696,9 +21696,19 @@ async function _srvChorusSync(audioFile, lineCount, shortDur){
 // The SRV Farsi video look (camera, text, snow, Long composition). Bumped only when that look changes; recorded on every
 // rendered video (pkg._srvLongRenderVersion / _srvShortRenderVersion) and checked at Approve, so a video drawn by an
 // older renderer is visible.
-const SRV_FARSI_RENDERER_VERSION='srvf-render-2026-11-30-silkroad2';
-// Short card camera: one slow push-in with breathing at 45 % and a little sway inside the free image margin. The Long is still.
+const SRV_FARSI_RENDERER_VERSION='srvf-render-2026-12-04-silkroad3';
+// Short card camera: one slow push-in with breathing at 45 % and a little sway inside the free image margin.
 const SRV_FARSI_CAM={push:0.06,breathe:0.035,breatheSec:16,breathe2:0.02,breathe2Sec:41,swaySec:23,sway2Sec:37,liftSec:29,swayAmt:0.8,shortZoomShare:0.45};
+// Long camera (CEO order 2026-12-04, visible motion): one slow breathing push-in about the face. 7 % over 18 s and back,
+// never faster than about 0.6 % a second; the face stays still, the title and channel name do not move.
+const SRV_FARSI_LONG_CAM={amp:0.07,periodSec:36};
+// A moving picture uses the whole bitrate allowance (the still one used about 2.8 of 8 Mb/s). 4 Mb/s keeps a 3:30 Long near 105 MB.
+const SRV_FARSI_LONG_BPS=4_000_000;
+function _srvFarsiLongZoom(t){ const C=SRV_FARSI_LONG_CAM; return 1+C.amp*(0.5-0.5*Math.cos(2*Math.PI*Math.max(0,t||0)/C.periodSec)); }
+// Long snow: a few more and slightly larger flakes than the Short card. Where the ground behind a flake is pale the white flake
+// turns into a soft cool-grey one (white snow on a white ground cannot be seen — task 224). paleFrom/paleFull are 0-255 luma.
+const SRV_FARSI_LONG_SNOW={countMul:1.45,sizeMul:1.18,paleFrom:140,paleFull:200,shade:'112,132,166',shadeAlpha:0.72,shadeSize:1.45};
+function _srvFarsiPaleMix(luma){ const S=SRV_FARSI_LONG_SNOW; return Math.max(0,Math.min(1,(luma-S.paleFrom)/(S.paleFull-S.paleFrom))); }
 function _srvFarsiCamSeed(str){ let h=0; for(const c of String(str||''))h=(h*31+c.charCodeAt(0))>>>0; return h; } // = seedOf
 function _srvFarsiCamEase(p){ p=Math.max(0,Math.min(1,p)); return p*p*(3-2*p); }
 function _srvFarsiCamera(t,seed){ // = srv2Camera
@@ -21901,7 +21911,7 @@ async function _srvRenderVideo(opts){
     ? 'video/webm;codecs=vp9,opus'
     : (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') ? 'video/webm;codecs=vp8,opus' : 'video/webm');
   // v13.74.14 — unified 1Mbps for both Short + Long. Long at 1.5Mbps hit Supabase 50MB ceiling. 1Mbps × 180s = ~22MB. YouTube transcodes anyway.
-  const recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: isFarsiComposed ? (isShort ? 6_000_000 : 8_000_000) : 1_000_000 }); // SRV Farsi: SRV English's bitrate (1 Mbps smeared the title edges and the flakes)
+  const recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: isFarsiComposed ? (isShort ? 6_000_000 : SRV_FARSI_LONG_BPS) : 1_000_000 }); // SRV Farsi: SRV English's bitrate (1 Mbps smeared the title edges and the flakes)
   const chunks = [];
   // 2026-12-01 (SRV Farsi): count what the recorder really delivers, so an empty recording is caught in seconds, not after the whole song.
   let _recBytes = 0, _framesDrawn = 0;
@@ -21946,7 +21956,7 @@ async function _srvRenderVideo(opts){
   }
 
   // ── SRV Farsi V2 Phase 2 composed-cover frame (canvas port of VISUAL_BASELINE_v1) ──
-  let _farsiPal=null,_farsiAtmo=null,_farsiAtmoKind=null,_farsiGrainPattern=null,_farsiT_ATMO=20,_farsiFace=null,_farsiFlake=null;
+  let _farsiPal=null,_farsiAtmo=null,_farsiAtmoKind=null,_farsiGrainPattern=null,_farsiT_ATMO=20,_farsiFace=null,_farsiFlake=null,_farsiShade=null,_farsiGround,_farsiCrop=null;
   let _farsiAvatarPre=null; // Long: colour-lifted + warm-graded cover photo, built once per render (ImageBitmap)
   let _farsiSprite=null, _farsiShortBg=null; // cached glow sprite + blurred Short backdrop
   let _farsiInk=null; // title colour, decided once from the background of the cover frame
@@ -21960,7 +21970,7 @@ async function _srvRenderVideo(opts){
     _farsiPal=SRV_FARSI_MOOD_PALETTES[_srvFarsiMoodKey(mood)];
     _farsiT_ATMO=isShort?15:20;
     const _seed=(typeof seed==='number'&&isFinite(seed))?seed:1;
-    const _baseN=_srvFarsiMoodKey(mood)==='happy'?SRV_FARSI_SNOW.count.happy:SRV_FARSI_SNOW.count.other; // small, light flakes
+    const _baseN=Math.round((_srvFarsiMoodKey(mood)==='happy'?SRV_FARSI_SNOW.count.happy:SRV_FARSI_SNOW.count.other)*(isShort?1:SRV_FARSI_LONG_SNOW.countMul)); // small, light flakes
     if(_srvFarsiMoodKey(mood)==='emotional'){
       _farsiAtmo=_srvFarsiGenRain(_seed,Math.round(50*_farsiIntensityMul)); _farsiAtmoKind='rain';
     } else {
@@ -22009,7 +22019,15 @@ async function _srvRenderVideo(opts){
         x.fillStyle=g; x.fillRect(0,0,32,32); _farsiFlake=c;
       }
       ctx.globalCompositeOperation='source-over';
-      const k=Math.min(W,H)/1080, sMin=Math.min.apply(null,_farsiAtmo.map(function(p){return p.size;})), sMax=Math.max.apply(null,_farsiAtmo.map(function(p){return p.size;}));
+      const LS=SRV_FARSI_LONG_SNOW;
+      const map=isShort?null:_farsiGroundMap();
+      if(map&&!_farsiShade){ // the same flake on a pale ground: soft and cool grey, no hard centre or outline
+        const c=document.createElement('canvas'); c.width=c.height=32; const x=c.getContext('2d');
+        const g=x.createRadialGradient(16,16,0,16,16,16);
+        g.addColorStop(0,'rgba('+LS.shade+',1)'); g.addColorStop(0.40,'rgba('+LS.shade+',0.82)'); g.addColorStop(0.70,'rgba('+LS.shade+',0.34)'); g.addColorStop(1,'rgba('+LS.shade+',0)');
+        x.fillStyle=g; x.fillRect(0,0,32,32); _farsiShade=c;
+      }
+      const k=Math.min(W,H)/1080*(isShort?1:LS.sizeMul), sMin=Math.min.apply(null,_farsiAtmo.map(function(p){return p.size;})), sMax=Math.max.apply(null,_farsiAtmo.map(function(p){return p.size;}));
       const F=_farsiFace, near=Math.min(W,H)*0.32;
       for(const p of _farsiAtmo){
         const d=Math.min(1,p.baseOp*1.6);                                        // 0..1 depth: nearer = a touch faster/bigger
@@ -22020,8 +22038,10 @@ async function _srvRenderVideo(opts){
         let a=S.alpha[0]+(S.alpha[1]-S.alpha[0])*(0.5*d+0.5*u);
         if(F){ const dd=Math.hypot(xf*W-F.x,yf*H-F.y)/near; a*=Math.max(0,Math.min(1,(dd-0.55)/0.6)); } // as SRV English: never over the face
         if(a<=0.01)continue;
-        ctx.globalAlpha=a*(0.9+0.1*Math.sin(t*0.3+p.phase));
-        ctx.drawImage(_farsiFlake,xf*W-r,yf*H-r,r*2,r*2);
+        const tw=0.9+0.1*Math.sin(t*0.3+p.phase);
+        const pale=map?_srvFarsiPaleMix(_farsiGroundAt(map,xf,yf)):0;
+        if(pale>0){ const rr=r*LS.shadeSize; ctx.globalAlpha=Math.min(1,a*1.25)*LS.shadeAlpha*pale*tw; ctx.drawImage(_farsiShade,xf*W-rr,yf*H-rr,rr*2,rr*2); }
+        if(pale<1){ ctx.globalAlpha=a*(1-pale)*tw; ctx.drawImage(_farsiFlake,xf*W-r,yf*H-r,r*2,r*2); }
       }
       ctx.globalCompositeOperation='source-over';
     } else {
@@ -22035,6 +22055,26 @@ async function _srvRenderVideo(opts){
     }
     ctx.globalAlpha=1;
     ctx.restore();
+  }
+  // Brightness of the ground behind the snow: the photo as framed in the Long, read once into a small grid.
+  function _farsiGroundMap(){
+    if(_farsiGround!==undefined)return _farsiGround;
+    _farsiGround=null;
+    if(_avatarImg&&_farsiCrop){
+      try{
+        const w=48,h=27,c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d');
+        x.drawImage(_avatarImg,_farsiCrop.sx,_farsiCrop.sy,_farsiCrop.sw,_farsiCrop.sh,0,0,w,h);
+        const d=x.getImageData(0,0,w,h).data, l=new Float32Array(w*h);
+        for(let i=0;i<l.length;i++)l[i]=0.2126*d[i*4]+0.7152*d[i*4+1]+0.0722*d[i*4+2];
+        _farsiGround={w:w,h:h,l:l};
+      }catch(_){ _farsiGround=null; }
+    }
+    return _farsiGround;
+  }
+  function _farsiGroundAt(m,xf,yf){ // bilinear, so a flake changes smoothly as it crosses light and dark
+    const x=Math.max(0,Math.min(m.w-1.001,xf*m.w-0.5)), y=Math.max(0,Math.min(m.h-1.001,yf*m.h-0.5));
+    const x0=x|0, y0=y|0, fx=x-x0, fy=y-y0, i=y0*m.w+x0;
+    return (m.l[i]*(1-fx)+m.l[i+1]*fx)*(1-fy)+(m.l[i+m.w]*(1-fx)+m.l[i+m.w+1]*fx)*fy;
   }
   // The single SRV Farsi photo painter (Short card and Long cover). Face-first framing: the source is
   // cropped and scaled so the face sits at o.aim (x,y as fractions of the panel) at o.aim.face of the
@@ -22062,6 +22102,7 @@ async function _srvRenderVideo(opts){
       const sx=Math.min(iw-sw,Math.max(0,iw*fx-sw*aim.x));
       const sy=Math.min(ih-sh,Math.max(0,ih*fy-sh*aim.y));
       faceX=px+(iw*fx-sx)*sc; faceY=py+(ih*fy-sy)*sc; if(fw>0)faceR=fw*iw*sc*0.75;
+      if(o.prefilter)_farsiCrop={sx:sx,sy:sy,sw:sw,sh:sh};
       ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality=o.prefilter?'medium':'high'; // Long: 'high' on the pre-coloured bitmap runs on the CPU (~18 fps); 'medium' keeps 30 fps, same detail
       // real colours, lifted slightly for a clean HD read (no grayscale / duotone)
       // Long (o.prefilter): the same colour lift applied ONCE to the photo and reused every frame, so the full-width
@@ -22241,13 +22282,14 @@ async function _srvRenderVideo(opts){
     const _cam=(_live&&isShort)?_srvFarsiCamera(t,_camSeed):null; // the Long holds its artwork still
     const _camOpt=_cam?{kind:'short',cam:_cam,p:Math.max(0,Math.min(1.1,t/Math.max(1,targetDur)))}:null;
     const zoom=1.045, panX=0, panY=0;
+    const longZoom=_live?_srvFarsiLongZoom(t):1; // the cover/thumbnail frame keeps the unzoomed artwork
     const sweep=undefined;
     const _rawTitle=(title||hookText||'').replace(/\s*[|·—–].*$/,'').replace(/\s+(?:Emotional|Romantic|Happy)\b.*/i,'').trim();
     const _titleFontStr=function(px){ return `600 ${px}px 'Noto Nastaliq Urdu', serif`; };
     if(!isShort){
-      // ── LONG (CEO order 2026-11-30, Silk Road Voices benchmark): one still artwork held for the whole song with fine drifting
-      // particles; large Persian title on the side opposite the face; small spaced Latin title and channel name under it;
-      // a small note mark in the corner. No emoji, no lyric lines, no shot changes.
+      // ── LONG (CEO orders 2026-11-30 and 2026-12-04, Silk Road Voices benchmark): one artwork for the whole song with a slow
+      // push-in and drifting snow; large Persian title on the side opposite the face; small spaced Latin title and channel
+      // name under it; a small note mark in the corner. No emoji, no lyric lines, no shot changes.
       const faceLeft=(typeof avatarFocusX==='number')&&avatarFocusX<0.5;
       if(!_farsiInk){ // read the photo behind the title once, before anything is drawn on it
         const probe=document.createElement('canvas'); probe.width=12; probe.height=12;
@@ -22261,7 +22303,7 @@ async function _srvRenderVideo(opts){
       const titleSide=faceLeft?'right':'left';
       const pad=Math.round(W*0.045), titleW=Math.round(W*0.46);
       const mid=titleSide==='left'?pad+titleW/2-pad/2:W-pad-titleW/2+pad/2;
-      _drawFarsiPanel(0,0,W,H,1,0,{aim:{x:faceLeft?0.28:0.72,y:0.40,face:0.17},vignette:_farsiInk==='dark'?0:0.14,prefilter:true});
+      _drawFarsiPanel(0,0,W,H,longZoom,0,{aim:{x:faceLeft?0.28:0.72,y:0.40,face:0.17},vignette:_farsiInk==='dark'?0:0.14,prefilter:true});
       const ink=_farsiInk==='dark'?'#1c1210':'#fdf6e8';
       const soft=_farsiInk==='dark'?'rgba(28,18,16,0.82)':'rgba(253,246,232,0.86)';
       _drawFarsiAtmo(t);
