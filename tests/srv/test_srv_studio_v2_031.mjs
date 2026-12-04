@@ -14,19 +14,33 @@ const CH = 'UC0nzWQX6AaUqlF5FozNpWPg', SB = 'https://tldcwvtwjypmwynsklsd.supaba
 const NOW = Date.parse('2026-10-26T12:00:00Z'); // Monday
 
 // ── 1. the approved slots ──
-ok('approved slots: Long Friday 07:00, Short Sunday 18:00, America/New_York, status approved', S.SRV2_RELEASE_SLOTS.long.weekday === 5 && S.SRV2_RELEASE_SLOTS.long.hour === 7 && S.SRV2_RELEASE_SLOTS.short.weekday === 0 && S.SRV2_RELEASE_SLOTS.short.hour === 18 && S.SRV2_RELEASE_SLOTS.tz === 'America/New_York' && S.SRV2_RELEASE_SLOTS.status === 'approved');
+ok('slots: Long Friday 07:00, Short Saturday 07:00 (the day after), America/New_York, status approved', S.SRV2_RELEASE_SLOTS.long.weekday === 5 && S.SRV2_RELEASE_SLOTS.long.hour === 7 && S.SRV2_RELEASE_SLOTS.short.weekday === 6 && S.SRV2_RELEASE_SLOTS.short.hour === 7 && S.SRV2_RELEASE_SLOTS.tz === 'America/New_York' && S.SRV2_RELEASE_SLOTS.status === 'approved');
 const cases = [
   ['long', '2026-10-26T12:00:00Z', null, '2026-10-30T11:00:00.000Z', 'EDT'],
   ['long', '2026-10-31T00:00:00Z', null, '2026-11-06T12:00:00.000Z', 'EST'],
-  ['short', '2026-10-26T12:00:00Z', null, '2026-11-01T23:00:00.000Z', 'EST'],
-  ['short', '2026-10-26T12:00:00Z', '2026-11-06T12:00:00.000Z', '2026-11-08T23:00:00.000Z', 'EST'],
+  ['short', '2026-10-26T12:00:00Z', null, '2026-10-31T11:00:00.000Z', 'EDT'],
+  ['short', '2026-10-26T12:00:00Z', '2026-11-06T12:00:00.000Z', '2026-11-07T12:00:00.000Z', 'EST'],
   ['long', '2027-03-08T12:00:00Z', null, '2027-03-12T12:00:00.000Z', 'EST'],
   ['long', '2027-03-13T12:00:00Z', null, '2027-03-19T11:00:00.000Z', 'EDT'],
-  ['short', '2027-03-08T12:00:00Z', null, '2027-03-14T22:00:00.000Z', 'EDT'],
+  ['short', '2027-03-08T12:00:00Z', null, '2027-03-13T12:00:00.000Z', 'EST'],
 ];
 for (const [k, from, after, want, tzn] of cases) {
   const r = S.srv2PlanRelease(k, Date.parse(from), [], after ? Date.parse(after) : null);
-  ok(`DST-aware slot: ${k} from ${from}${after ? ' after Long ' + after : ''} → ${want} (${tzn})`, r && r.utcIso === want && r.tzName === tzn && r.localTime === (k === 'long' ? '07:00' : '18:00'), r);
+  ok(`DST-aware slot: ${k} from ${from}${after ? ' after Long ' + after : ''} → ${want} (${tzn})`, r && r.utcIso === want && r.tzName === tzn && r.localTime === '07:00', r);
+}
+{
+  const off = []; for (let w = 0; w < 110; w++) { const L = S.srv2PlanRelease('long', Date.parse('2026-10-05T12:00:00Z') + w * 7 * 86400000, []); const Sh = S.srv2PlanRelease('short', Date.parse('2026-10-05T12:00:00Z') + w * 7 * 86400000, [], Date.parse(L.utcIso)); if (Date.parse(Sh.utcIso) - Date.parse(L.utcIso) !== 86400000) off.push([L.utcIso, Sh.utcIso]); }
+  ok('every Short is planned exactly 24 hours after its Long (110 weeks, both DST changes)', off.length === 0, off.slice(0, 3));
+}
+
+// the app's own planner (public/index.html) gives the same slots as the server's
+{
+  const html = (await import('node:fs')).readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
+  const a = html.indexOf('const SRV2_SCHEDULE={'), b = html.indexOf('// A plan object from the server', a);
+  const vm = await import('node:vm'); const ctx = vm.createContext({ Intl, Date, Math, Object, String, isFinite, Set });
+  vm.runInContext(html.slice(a, b), ctx);
+  const mism = []; for (let i = 0; i < 800; i++) { const t = Date.UTC(2026, 0, 1) + i * 19 * 3600000 + i * 61000; for (const k of ['long', 'short']) { const after = i % 3 ? null : t + 86400000 * 3; const c = vm.runInContext(`_srvEnglishV2SchedulePlan('${k}', ${t}, [], ${after})`, ctx); const w = S.srv2PlanRelease(k, t, [], after); if (!c || !w || c.utcIso !== w.utcIso) mism.push([k, t, c && c.utcIso, w && w.utcIso]); } }
+  ok('app and server planners agree (1600 cases across 2026-2027, both DST changes)', a > 0 && b > a && mism.length === 0, mism.slice(0, 3));
 }
 
 // ── 2. production runner records the plan in the ledger claim ──
@@ -57,8 +71,8 @@ const rq = (n, kind) => ({ taskUid: 'srve_1792300000000_' + n, kind, pkgId: 'pkg
   const e = JSON.parse(w.table[P.SRV2_PROD_LEDGER_KEY] || '{"entries":[]}').entries;
   ok('Long upload: planned release Friday 30 Oct 7:00 AM EDT recorded on the ledger entry and returned to the app', a.json.plannedRelease && a.json.plannedRelease.utcIso === '2026-10-30T11:00:00.000Z' && e[0].plannedRelease.utcIso === '2026-10-30T11:00:00.000Z' && e[0].plannedRelease.mode === 'manual-public', a.json.plannedRelease);
   ok('no duplicate slot: the second Long gets the next Friday (6 Nov 7:00 AM EST)', b.json.plannedRelease.utcIso === '2026-11-06T12:00:00.000Z');
-  ok('the Short promotes its Long: the Short of the 6 Nov Long goes on Sunday 8 Nov 6:00 PM', c.json.plannedRelease.utcIso === '2026-11-08T23:00:00.000Z' && c.json.plannedRelease.afterLongRelease === '2026-11-06T12:00:00.000Z', c.json.plannedRelease);
-  ok('the Short of the 30 Oct Long goes on Sunday 1 Nov 6:00 PM (the Sunday after its own Long, not after the other Short)', d.json.plannedRelease.utcIso === '2026-11-01T23:00:00.000Z', d.json.plannedRelease);
+  ok('the Short promotes its Long: the Short of the 6 Nov Long goes on Saturday 7 Nov 7:00 AM', c.json.plannedRelease.utcIso === '2026-11-07T12:00:00.000Z' && c.json.plannedRelease.afterLongRelease === '2026-11-06T12:00:00.000Z', c.json.plannedRelease);
+  ok('the Short of the 30 Oct Long goes on Saturday 31 Oct 7:00 AM (the day after its own Long, not after the other Short)', d.json.plannedRelease.utcIso === '2026-10-31T11:00:00.000Z', d.json.plannedRelease);
   ok('publication policy: every YouTube upload is PRIVATE with publishAt null; the plan is never sent to YouTube', w.uploads.length === 4 && w.uploads.every((u) => u.privacyStatus === 'private' && u.publishAt === null && !('plannedRelease' in u)));
   ok('pilot and VA-allowance specs have no planner (production only)', !P.SRV2_PILOT_SPEC.plan && !P.SRV2_VA_SPEC.plan && typeof P.SRV2_PROD_SPEC.plan === 'function');
 }
