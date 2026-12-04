@@ -22602,10 +22602,16 @@ async function _srvRenderVideo(opts){
       try{recorder.stop();audio.pause();}catch(_){}
     };
     audio.onended=_stopRender; // primary: stop when audio naturally ends (exact MP3 length)
+    // SRV Farsi: the sound can start a second or two after play() resolves; the wall clock alone then cut the end of the song.
+    // The lag is read once from the audio's own position and taken off the picture's clock (never more than 8 s).
+    let _lag=null;
     const tick = () => {
-      const t = (performance.now() - t0) / 1000;
-      if(t >= targetDur){ _stopRender(); return; } // safety: wall-clock fallback
-      drawFrame(t); _framesDrawn++;
+      const wall = (performance.now() - t0) / 1000;
+      if(isFarsiComposed && _lag===null && (audio.currentTime||0)>0.5){ const d=wall-audio.currentTime; _lag=d>0.25?Math.min(8,d):0; }
+      const late = isFarsiComposed && _lag===null && !audio.ended && wall < targetDur+8; // sound not heard from yet
+      const t = Math.max(0, wall - (_lag||0));
+      if(t >= targetDur && !late){ _stopRender(); return; } // safety: wall-clock fallback
+      drawFrame(Math.min(t,targetDur)); _framesDrawn++;
       if(statusCb) statusCb(`Rendering ${type} · ${t.toFixed(0)}s / ${targetDur.toFixed(0)}s`);
       rafId = requestAnimationFrame(tick);
     };

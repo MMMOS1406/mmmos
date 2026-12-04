@@ -85,6 +85,15 @@ const src = fs.readFileSync(path.join(repo, 'public/index.html'), 'utf8');
 check('this release has its own build marker and renderer version', /const SRV_FARSI_UI_BUILD='srvf-2026-12-04-a'/.test(src) && /const SRV_FARSI_RENDERER_VERSION='srvf-render-2026-12-04-silkroad3'/.test(src));
 check('the Short card keeps its own flake count and size (no Long shading)', /\*\(isShort\?1:SRV_FARSI_LONG_SNOW\.countMul\)/.test(src) && /\(isShort\?1:LS\.sizeMul\)/.test(src) && /const map=isShort\?null:_farsiGroundMap\(\);/.test(src));
 
+// the sound starting late must not cut the end of the song: play() resolves at once, the sound begins 1.5 s later
+await page.evaluate(() => { const o = HTMLMediaElement.prototype.play; window.__play = o; HTMLMediaElement.prototype.play = function () { setTimeout(() => o.call(this), 1500); return Promise.resolve(); }; });
+const lateR = await render({ ground: '#b9c4d6' });
+await page.evaluate(() => { HTMLMediaElement.prototype.play = window.__play; });
+const lf = path.join(tmp, 'late.webm'); fs.writeFileSync(lf, Buffer.from(lateR.b64, 'base64'));
+const pcmSecs = (file) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { maxBuffer: 1 << 28 }).length / 16000;
+const lv = Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', lf]).toString().trim().split('\n').pop().replace(/,/g, ''));
+check('sound that starts 1.5 s late is still recorded whole, and the picture runs to its end', pcmSecs(lf) >= SECS - 0.4 && lv >= SECS + 1, JSON.stringify({ audioSecs: pcmSecs(lf), pictureEndsAt: lv, song: SECS }));
+
 if (process.env.ARTWORK && process.env.SAVE) {
   fs.mkdirSync(process.env.SAVE, { recursive: true });
   const real = await render({ image: fs.readFileSync(process.env.ARTWORK).toString('base64'), fx: 0.22, fy: 0.36, fw: 0.17 });
