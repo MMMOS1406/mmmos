@@ -16184,11 +16184,11 @@ async function _srvEnglishV2PublishRoute(task,kind,pkg){
 // ── SRV-STUDIO-V2-030: playlists, planned release schedule, Related-video and end-screen VA steps ──
 // Verified on the SRV Studio channel (UC0nzWQX6AaUqlF5FozNpWPg) — same IDs as lib/srvStudioV2Playlists.mjs (a test enforces it).
 const SRV2_PLAYLISTS={long:{id:'PLXCBPiF9p6SA',title:'SRV Studio, the full Collection'},short:{id:'PLATi-bbiaU30',title:'SRV Studio Full Short Collection'}};
-// SRV-STUDIO-V2-031 — CEO-approved weekly release slots (America/New_York): Long Friday 7:00 AM, Short Sunday 6:00 PM
-// (the Sunday after the Long it promotes). Same rules as lib/srvStudioV2Schedule.mjs (a test checks both agree; the server
+// SRV-STUDIO-V2-031 — weekly release slots (America/New_York): Long Friday 7:00 AM, Short Saturday 7:00 AM
+// (24 hours after the Long it promotes; CEO order 2026-12-04, was Sunday 6:00 PM). Same rules as lib/srvStudioV2Schedule.mjs (a test checks both agree; the server
 // assigns the authoritative slot at upload). Uploads stay PRIVATE with no publishAt — the VA makes the video public in
 // YouTube Studio at the planned time; nothing is ever made public automatically.
-const SRV2_SCHEDULE={tz:'America/New_York',status:'approved',long:{weekday:5,hour:7,minute:0},short:{weekday:0,hour:18,minute:0},minLeadMinutes:60};
+const SRV2_SCHEDULE={tz:'America/New_York',status:'approved',long:{weekday:5,hour:7,minute:0},short:{weekday:6,hour:7,minute:0},minLeadMinutes:60};
 const SRV2_WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 function _srv2TzParts(ms,tz){
   const o={};
@@ -16232,7 +16232,7 @@ function _srvEnglishV2PlanLabel(plan){
   const md=new Date(Date.UTC(lp.y,lp.mo-1,lp.d)).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
   return SRV2_WEEKDAYS[lp.wd].slice(0,3)+' '+md+' · '+h12+':'+String(lp.mi).padStart(2,'0')+' '+ap+' '+lp.tzName;
 }
-// The planned release of the Long a promotional Short promotes (the Short goes on the Sunday after it).
+// The planned release of the Long a promotional Short promotes (the Short goes the day after it).
 function _srvEnglishV2LongReleaseMs(pkg){
   const so=pkg&&pkg.srvShortOf;if(!so)return null;
   const L=_srvEnglishV2LongOfShort(so);
@@ -16253,7 +16253,7 @@ function _srvEnglishV2PlanPreviewHtml(task,pkg,kind){
     _srv2Row('Date / time / timezone',plan?escHTML(plan.localDate+' '+plan.localTime+' '+plan.tz):'—')+
     (_srvEnglishIsTestTask(task)?_srv2Row('Test task','no playlist · no release slot · stays private'):'')+
     (kind==='short'?_srv2Row('Related Long',so?escHTML((so.longTitle||'')+(so.longYoutubeVideoId?' · '+so.longYoutubeVideoId:' · not uploaded yet')):'—'):_srv2Row('End screen','VA step after upload → playlist "'+escHTML(SRV2_PLAYLISTS.long.title)+'"'))+
-    `<div style="margin-top:6px;color:var(--dim);font-family:inherit;line-height:1.5">The upload stays <b>PRIVATE</b>. At the planned time (CEO-approved schedule: Long Friday 7:00 AM, Short Sunday 6:00 PM Eastern) the VA makes it public in YouTube Studio — automatic public release is not switched on.</div></div>`;
+    `<div style="margin-top:6px;color:var(--dim);font-family:inherit;line-height:1.5">The upload stays <b>PRIVATE</b>. At the planned time (schedule: Long Friday 7:00 AM, Short the next day, Saturday 7:00 AM Eastern) the VA makes it public in YouTube Studio — automatic public release is not switched on.</div></div>`;
 }
 // Done: the publishing checklist for an SRV Studio production upload.
 function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){

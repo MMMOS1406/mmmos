@@ -746,7 +746,7 @@ const pkgOf = (id, taskId, extra = {}) => ({ id, taskId, engine: 'SRV English', 
     const b = plan('long', '2026-10-31T12:00:00Z');
     ok('031 schedule: across the autumn DST change the wall time stays 7:00 AM (Fri 6 Nov 2026, EST = 12:00 UTC)', b.utcIso === '2026-11-06T12:00:00.000Z' && b.tzName === 'EST' && b.localTime === '07:00', b);
     const c = plan('short', '2026-10-26T12:00:00Z');
-    ok('030 schedule: Short → next Sunday 6:00 PM Eastern (Sun 1 Nov 2026 — DST ends that morning → EST, 23:00 UTC)', c.utcIso === '2026-11-01T23:00:00.000Z' && c.weekday === 'Sunday' && c.tzName === 'EST', c);
+    ok('030 schedule: Short → next Saturday 7:00 AM Eastern (Sat 31 Oct 2026, EDT = 11:00 UTC)', c.utcIso === '2026-10-31T11:00:00.000Z' && c.weekday === 'Saturday' && c.tzName === 'EDT', c);
     const spring = plan('long', '2027-03-08T12:00:00Z');
     ok('031 schedule: spring DST (Fri 12 Mar 2027 7:00 AM EST = 12:00 UTC; Fri 19 Mar EDT = 11:00 UTC)', spring.utcIso === '2027-03-12T12:00:00.000Z' && plan('long', '2027-03-13T12:00:00Z').utcIso === '2027-03-19T11:00:00.000Z');
     const lead = plan('long', '2026-10-30T10:30:00Z'); // Friday 6:30 AM EDT — less than the 60-minute lead
@@ -755,7 +755,7 @@ const pkgOf = (id, taskId, extra = {}) => ({ id, taskId, engine: 'SRV English', 
     ok('031 schedule: one release per slot — a Friday already planned by another SRV Studio Long moves to the next Friday', taken.utcIso === '2026-11-06T12:00:00.000Z');
     ok('031 schedule: plans are CEO-approved and manual (no automatic public release)', a.status === 'approved' && a.mode === 'manual-public');
     const afterLong = (iso, longIso) => vm.runInContext(`_srvEnglishV2SchedulePlan('short', ${Date.parse(iso)}, [], ${Date.parse(longIso)})`, ctx);
-    ok('031 the Short promotes the preceding Long: Long Fri 30 Oct 7:00 AM → Short Sun 1 Nov 6:00 PM; Long Fri 6 Nov → Short Sun 8 Nov', afterLong('2026-10-26T12:00:00Z', '2026-10-30T11:00:00.000Z').utcIso === '2026-11-01T23:00:00.000Z' && afterLong('2026-10-26T12:00:00Z', '2026-11-06T12:00:00.000Z').utcIso === '2026-11-08T23:00:00.000Z');
+    ok('031 the Short promotes the preceding Long: Long Fri 30 Oct 7:00 AM → Short Sat 31 Oct 7:00 AM; Long Fri 6 Nov → Short Sat 7 Nov', afterLong('2026-10-26T12:00:00Z', '2026-10-30T11:00:00.000Z').utcIso === '2026-10-31T11:00:00.000Z' && afterLong('2026-10-26T12:00:00Z', '2026-11-06T12:00:00.000Z').utcIso === '2026-11-07T12:00:00.000Z');
     const S = await import(require('url').pathToFileURL(require('path').resolve(__dirname, '../../lib/srvStudioV2Schedule.mjs')).href);
     let mism = []; for (let i = 0; i < 400; i++) { const t = Date.UTC(2026, 0, 1) + i * 37 * 3600000 + i * 61000; for (const k of ['long', 'short']) { const c = vm.runInContext(`_srvEnglishV2SchedulePlan('${k}', ${t}, [], ${i % 3 ? 'null' : t + 86400000 * 3})`, ctx); const l = S.srv2PlanRelease(k, t, [], i % 3 ? null : t + 86400000 * 3); if (!c || !l || c.utcIso !== l.utcIso) mism.push([k, new Date(t).toISOString()]); } }
     ok('031 app and server planners agree on every slot (800 cases across 2026–2027, both DST changes)', mism.length === 0, mism.slice(0, 3));
