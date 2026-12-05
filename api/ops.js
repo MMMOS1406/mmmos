@@ -49,6 +49,8 @@ import { srv2EnsurePlaylist, srv2RunPlaylistSync, srv2YouTubeAdapter } from '../
 import { srv2RunMixOp, srv2MixYouTubeAdapter } from '../lib/srvStudioV2MixServer.mjs'; // SRV-STUDIO-V2-033 Monthly Mix (off unless app_settings.srv_studio_v2_mix is enabled)
 import { modelRequest, modelReply } from '../lib/modelRequest.mjs';
 import { srvfPlaylistTargets, srvfCompareUpload, SRVF_PLAYLISTS } from '../lib/srvFarsiStandard.mjs'; // Silk Road Voices publishing standard (CEO order 2026-11-30)
+import { planMusicTasks, stateChange as musicStateChange } from '../lib/srvMusicCadence.mjs'; // weekly music production tasks
+import { shortsAllowed as srvStudioShortsAllowed, SETTINGS_KEY as SRV_STUDIO_SETTINGS_KEY } from '../lib/srvStudioPolicy.mjs';
 import { srvfRunMixOp, srvfVerifyAdapter } from '../lib/srvFarsiMixServer.mjs'; // SRV Farsi Mix (CEO order 2026-11-12): integrated private-first chunked YouTube upload; OFF unless app_settings.srv_farsi_mix enables it
 import * as NWFP from '../projects/nextwave-finance-pilot/lib/pilotState.mjs'; // 049 — NextWave Finance Pilot L1 state + L2 CEO status (pure logic in the pilot's own folder)
 import * as NWFP_PLAN from '../projects/nextwave-finance-pilot/lib/contentPlan.mjs'; // 051 — NextWave Finance Pilot L3 content planning (deterministic; no generation, no publishing)
@@ -8406,6 +8408,34 @@ async function creativeBriefActive(req, res) {
     const [{ doc }, tasks] = await Promise.all([_cbRead(business), _cbTasks()]);
     return res.status(200).json({ ok: true, business, briefs: CB.activeView(doc, tasks), areas: CB.AREAS });
   } catch (e) { return res.status(500).json({ ok: false, error: 'va_task_center_unavailable' }); }
+}
+// Weekly music production tasks (CEO order 2026-12-05). The role gate above admits a verified CEO or VA session only. The server
+// reads the whole shared state, adds nothing but the missing Silk Road Voices / SRV Studio Long and Short tasks through the
+// merge function, and answers with those new tasks only.
+async function srvMusicCadence(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  const dryRun = !!(req.body && req.body.dry_run === true);
+  const headers = { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
+  const get = async (path) => { const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers }); if (!r.ok) throw new Error('read ' + r.status); return await r.json(); };
+  try {
+    const [stateRows, cfgRows, pkgRows] = await Promise.all([
+      get(`app_settings?key=eq.${DP_STATE_KEY}&select=value`),
+      get(`app_settings?key=eq.${SRV_STUDIO_SETTINGS_KEY}&select=value`),
+      get(`packages?engine=in.(%22SRV%20Farsi%22,%22SRV%20English%22)&select=package_id,engine,full_package&order=generated_at.desc&limit=200`),
+    ]);
+    if (!stateRows[0]) return res.status(503).json({ ok: false, error: 'state_unavailable' });
+    const state = JSON.parse(stateRows[0].value);
+    if (!state || !Array.isArray(state.tasks)) return res.status(503).json({ ok: false, error: 'state_unavailable' });
+    const packages = [];
+    for (const row of pkgRows) { try { const p = JSON.parse(row.full_package); if (p && typeof p === 'object') packages.push({ ...p, id: p.id || row.package_id, engine: p.engine || row.engine }); } catch (_) { /* an unreadable record is never a source */ } }
+    const plan = planMusicTasks({ state, packages, studioShortsOn: srvStudioShortsAllowed(cfgRows[0] ? cfgRows[0].value : null), nowMs: Date.now() });
+    if (dryRun || !plan.create.length) return res.status(200).json({ ok: true, dry_run: dryRun, created: dryRun ? [] : plan.create, planned: plan.create, slots: dryRun ? {} : plan.slots, skipped: plan.skipped });
+    const change = musicStateChange(state, plan);
+    const w = await fetch(`${SUPABASE_URL}/rest/v1/rpc/mmm_state_save`, { method: 'POST', headers, body: JSON.stringify({ p_key: DP_STATE_KEY, p_base: change.base, p_new: change.next }) });
+    if (!w.ok) { console.error('[music-cadence] save failed', w.status); return res.status(502).json({ ok: false, error: 'save_failed' }); }
+    console.log('[music-cadence] added ' + plan.create.map((t) => t.engine + ' ' + t.contentFormat + ' #' + t.id).join(', '));
+    return res.status(200).json({ ok: true, dry_run: false, created: plan.create, planned: plan.create, slots: plan.slots, skipped: plan.skipped });
+  } catch (e) { console.error('[music-cadence]', e.message); return res.status(500).json({ ok: false, error: 'music_cadence_failed' }); }
 }
 async function creativeBriefWrite(req, res, kind) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
@@ -21230,6 +21260,7 @@ export default async function handler(req, res) {
     if (action === 'creative_brief_list')        return await creativeBriefList(req, res);     // VA Task Center, CEO: every task with versions and status
     if (action === 'creative_brief_save')        return await creativeBriefWrite(req, res, 'save');
     if (action === 'creative_brief_decide')      return await creativeBriefWrite(req, res, 'decide');   // approve / cancel (CEO)
+    if (action === 'srv_music_cadence')          return await srvMusicCadence(req, res);       // CEO + VA: add the missing weekly music tasks
     if (action === 'creative_brief_active')      return await creativeBriefActive(req, res);   // CEO + VA: approved tasks only
     if (action === 'creative_brief_report')      return await creativeBriefReport(req, res);   // execution status
     if (action === 'growth_improvement_start')   return await growthImprovementStart(req, res); // improvement tracking (CEO session; records only)

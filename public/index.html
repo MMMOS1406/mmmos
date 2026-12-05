@@ -11767,7 +11767,36 @@ function renderSmmExecMode(taskId){
   return h;
 }
 
+// Weekly music tasks for the operator (CEO order 2026-12-05): the server plans and adds the missing Silk Road Voices and SRV
+// Studio Long/Short tasks; this tab only takes them into its own copy (and into its merge base, so a later save stays clean).
+let _srvVaCadenceStarted=false;
+async function _srvVaEnsureMusicTasks(){
+  if(!(currentUser&&currentUser.id==='va')||!_sbFinanceVerified)return {created:0};
+  try{
+    const r=await fetch('/api/ops?action=srv_music_cadence',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const d=await r.json().catch(function(){return {};});
+    if(!r.ok||d.ok!==true||!Array.isArray(d.created))return {created:0,error:(d&&d.error)||('HTTP '+r.status)};
+    let added=0;
+    const into=function(holder){
+      if(!holder)return;
+      if(!Array.isArray(holder.tasks))holder.tasks=[];
+      d.created.forEach(function(t){if(!holder.tasks.some(function(x){return x&&x.engine===t.engine&&String(x.id)===String(t.id);})){holder.tasks.push(JSON.parse(JSON.stringify(t)));if(holder===D)added++;}});
+      holder.cadenceAutoCreatedSlots=Object.assign({},holder.cadenceAutoCreatedSlots||{},d.slots||{});
+    };
+    into(D); into(_sbFinanceBase);
+    return {created:added,skipped:d.skipped};
+  }catch(e){return {created:0,error:String(e&&e.message||e)};}
+}
+function _srvVaCadenceOnce(){
+  if(_srvVaCadenceStarted||!(currentUser&&currentUser.id==='va')||!_sbFinanceVerified)return;
+  _srvVaCadenceStarted=true;
+  _srvVaEnsureMusicTasks().then(function(r){
+    if(r.error){_srvVaCadenceStarted=false;console.warn('[music-cadence] weekly tasks not checked:',r.error);return;}
+    if(r.created&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
+  });
+}
 function renderVAOperatorMode(tab){
+  setTimeout(_srvVaCadenceOnce,0);
   const tasks=D.tasks||[];
   const allPending=tasks.filter(function(t){return t.status!=='done'&&t.status!=='uploaded';});
   // v13.74.13 — per-engine independent panels: Farsi + English fully decoupled
