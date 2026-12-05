@@ -66,24 +66,34 @@ const video = { snippet: { channelId: S.SRVF_CHANNEL_ID, title: sent.title, desc
 ok('read-back: identical settings confirm; any difference, a schedule or a public video is reported', S.srvfCompareUpload(video, sent).ok && S.srvfCompareUpload({ ...video, status: { ...video.status, publishAt: '2027-01-01' } }, sent).failed.includes('privacy') && S.srvfCompareUpload({ ...video, snippet: { ...video.snippet, title: 'x' } }, sent).failed.includes('title') && S.srvfCompareUpload(null, sent).checked === false);
 ok('playlists: Shorts go to the Shorts playlist; the Long playlist only when configured', S.srvfPlaylistTargets(['short'], {})[0].id === 'PL64rNOGmVdtIM7hfzvb6U9yNPZncyf7Bh' && S.srvfPlaylistTargets(['long'], {})[0].id === null && S.srvfPlaylistTargets(['long'], { longPlaylistId: 'PLabcdefghij12' })[0].id === 'PLabcdefghij12' && S.srvfPlaylistTargets(['romantic'], {}).length === 0);
 
-// ── release cadence (both businesses) ──
+// ── production queue (both businesses; CEO orders 2026-11-30 and 2026-12-05) ──
 const ctx = {}; vm.createContext(ctx); vm.runInContext(read('public/cadence.js'), ctx);
-const C = ctx.MMMCadence, now = new Date(2026, 11, 2); // Wednesday 2 Dec 2026
-const longs = (n, used = 0) => Array.from({ length: n }, (_, i) => ({ pkgId: 'p' + i, hasShort: i < used }));
-const run = (over = {}) => C.plan({ now, business: { name: 'SRV Farsi', paused: false, shortsOn: true, mixOn: true }, tasks: [], publishedLongs: longs(8), slots: {}, ...over });
-const kinds = (r) => r.create.map((x) => x.format).join();
-ok('an empty week gets exactly one Long, one Short and (with enough songs) one Mix', kinds(run()) === 'long,short,mix', kinds(run()));
-ok('without published Longs only the Long is created: no Short, no Mix, no new song for a Short', kinds(run({ publishedLongs: [] })) === 'long' && run({ publishedLongs: [] }).skipped.short === 'no_published_long_without_short');
-ok('every Long already has a Short: no duplicate Short', run({ publishedLongs: longs(3, 3) }).skipped.short === 'no_published_long_without_short');
-const t = (over) => ({ engine: 'SRV Farsi', status: 'assigned', contentFormat: 'long', isoDate: '2026-11-09', ...over });
-ok('an old open Long blocks a new one: a backlog never grows', run({ tasks: [t()] }).skipped.long === 'one_already_open');
-ok('a Long finished this week fills the week; one finished last week does not', run({ tasks: [t({ status: 'done', isoDate: '2026-12-01' })] }).skipped.long === 'slot_already_filled' && kinds(run({ tasks: [t({ status: 'done', isoDate: '2026-11-24' })] })).startsWith('long'));
-ok('a task cancelled this week is not re-created; a used slot is not re-created after deletion', run({ tasks: [t({ status: 'done', cancelledAt: 1, isoDate: '2026-12-01' })] }).skipped.long === 'slot_already_filled' && run({ slots: { ['SRV Farsi|long|' + C.weekKey(now)]: 1 } }).skipped.long === 'slot_already_used');
-ok('test tasks neither fill nor block a slot; another business never counts', kinds(run({ tasks: [t({ isTest: true }), t({ name: 'x [TEST]' }), t({ engine: 'SRV English' })] })).startsWith('long'));
-ok('one Mix a month: a Mix task or a Mix uploaded this month stops another', run({ tasks: [t({ contentFormat: 'mix', isMix: true, status: 'done', isoDate: '2026-12-01' })] }).skipped.mix === 'slot_already_filled' && run({ mixedThisMonth: true }).skipped.mix === 'mix_already_published_this_month' && run({ publishedLongs: longs(3) }).skipped.mix === 'not_enough_published_longs');
-ok('SRV Studio before its Shorts are switched on gets no Short task', C.plan({ now, business: { name: 'SRV English', shortsOn: false, mixOn: true }, tasks: [], publishedLongs: longs(8), slots: {} }).skipped.short === 'shorts_not_switched_on');
-ok('a paused business gets nothing', run({ business: { name: 'SRV Farsi', paused: true } }).create.length === 0);
-ok('next task: Long before Short before Mix; closed and test tasks are never next', C.nextTask([t({ id: 3, contentFormat: 'mix', isMix: true }), t({ id: 2, contentFormat: 'short' }), t({ id: 9, status: 'done' }), t({ id: 8, isTest: true }), t({ id: 4 })], 'SRV Farsi').id === 4);
+const C = ctx.MMMCadence, now = new Date(2026, 11, 9, 12); // Wednesday 9 Dec 2026, week 50
+const on = { paused: false, shortsOn: true, mixOn: true };
+const run = (over = {}) => C.plan({ now, tasks: [], slots: {}, channels: { 'SRV English': on, 'SRV Farsi': on }, published: {}, shortMade: {}, ...over });
+const of = (r, e, f) => r.create.filter((x) => x.engine === e && (!f || x.format === f));
+const first = run();
+ok('a week is worked in this order: Studio Long, its Short, Silk Road Long, its Short', first.create.filter((x) => x.period === '2026-W50').map((x) => x.engine + ' ' + x.format).join() === 'SRV English long,SRV English short,SRV Farsi long,SRV Farsi short', first.create);
+ok('the next week is available as well, so production can run ahead', of(first, 'SRV Farsi', 'long').map((x) => x.period).join() === '2026-W50,2026-W51');
+ok('each Short is tied to its own Long from the start (no waiting for publication)', of(first, 'SRV English', 'short').every((s) => first.create[s.pairIndex].format === 'long' && first.create[s.pairIndex].period === s.period));
+const t = (over) => ({ engine: 'SRV Farsi', status: 'assigned', contentFormat: 'long', isoDate: '2026-12-07', ...over });
+ok('an unfinished queue does not grow: two open Longs stop a third', of(run({ tasks: [t({ id: 1, isoDate: '2026-11-23' }), t({ id: 2, isoDate: '2026-11-30' })] }), 'SRV Farsi', 'long').length === 0);
+ok('a finished or cancelled Long keeps its week filled; a used slot is not re-created', of(run({ tasks: [t({ id: 1, status: 'done' })] }), 'SRV Farsi', 'long').map((x) => x.period).join() === '2026-W51' && of(run({ tasks: [t({ id: 1, status: 'done', cancelledAt: 1 })] }), 'SRV Farsi', 'long').map((x) => x.period).join() === '2026-W51' && of(run({ slots: { 'SRV Farsi|long|2026-W50': 1 } }), 'SRV Farsi', 'long').map((x) => x.period).join() === '2026-W51');
+ok('test tasks neither fill nor block a week', of(run({ tasks: [t({ id: 1, isTest: true }), t({ id: 2, name: 'x [TEST]' })] }), 'SRV Farsi', 'long').length === 2);
+const mixes = (r) => r.create.filter((x) => x.format === 'mix').map((x) => x.engine + ' ' + x.period + ' ' + x.queueCycle).join();
+ok('both December Mixes are assigned at once, in the backlog cycle', mixes(first) === 'SRV English 2026-12 2026-W49,SRV Farsi 2026-12 2026-W49', mixes(first));
+const done = (m) => [{ engine: 'SRV English', id: 50, status: 'done', isMix: true, cadencePeriod: m }, t({ id: 51, status: 'done', contentFormat: 'mix', cadencePeriod: m })];
+ok('January\'s Mix waits for the fourth week of January', mixes(run({ now: new Date(2027, 0, 5, 12), tasks: done('2026-12') })) === '');
+ok('it is assigned after four weekly cycles, once per business', mixes(run({ now: new Date(2027, 0, 19, 12), tasks: done('2026-12') })) === 'SRV English 2027-01 2027-W04,SRV Farsi 2027-01 2027-W04', mixes(run({ now: new Date(2027, 0, 19, 12), tasks: done('2026-12') })));
+ok('a month that ended without its Mix is caught up once', /SRV English 2027-01/.test(mixes(run({ now: new Date(2027, 1, 2, 12), tasks: done('2026-12') }))));
+ok('never a second Mix in a month, and none before the Mix is switched on', mixes(run({ now: new Date(2027, 0, 19, 12), tasks: done('2026-12').concat(done('2027-01')) })) === '' && run({ channels: { 'SRV English': { ...on, mixOn: false }, 'SRV Farsi': { ...on, mixOn: false } } }).create.every((x) => x.format !== 'mix'));
+ok('SRV Studio before its Shorts are switched on gets no Short task', of(run({ channels: { 'SRV English': { ...on, shortsOn: false }, 'SRV Farsi': on } }), 'SRV English', 'short').length === 0);
+ok('a paused business gets nothing', of(run({ channels: { 'SRV English': on, 'SRV Farsi': { paused: true } } }), 'SRV Farsi').length === 0);
+const pub = { 'SRV Farsi': [{ pkgId: 'pA', taskId: 224, day: new Date(2026, 11, 4, 12) }, { pkgId: 'pB', taskId: 239, day: new Date(2026, 11, 1, 12), hasShort: true }] };
+ok('a finished Long without a Short gets exactly one; one that has a Short or a Short task gets none', of(run({ published: pub }), 'SRV Farsi', 'short').filter((x) => x.source).map((x) => x.source.pkgId).join() === 'pA' && of(run({ published: pub, tasks: [t({ id: 7, contentFormat: 'short', cadenceShortSource: 'pA', status: 'done' })] }), 'SRV Farsi', 'short').filter((x) => x.source).length === 0);
+const q = C.queue([t({ id: 5, contentFormat: 'mix', isMix: true, cadencePeriod: '2026-12' }), t({ id: 4, cadencePeriod: '2026-W50' }), t({ id: 3, contentFormat: 'short', cadencePeriod: '2026-W49' }), { id: 6, engine: 'SRV English', status: 'assigned', contentFormat: 'long', cadencePeriod: '2026-W50' }, t({ id: 9, status: 'done' }), t({ id: 8, isTest: true }), { id: 10, engine: 'NextWave', status: 'assigned' }]);
+ok('queue order: backlog Short, December Mix, then Studio before Silk Road in the new week; closed, test and other business never appear', q.map((x) => x.id).join() === '3,5,6,4' && C.nextTask(q, 'SRV Farsi').id === 3, q.map((x) => x.id));
+ok('a Short whose Long was cancelled leaves the queue', C.queue([t({ id: 1, status: 'done', cancelledAt: 1 }), t({ id: 2, contentFormat: 'short', cadenceShortOfTask: 1 })]).length === 0);
 
 // ── the old system is gone ──
 const page = read('public/index.html'), ops = read('api/ops.js'), gen = read('api/generate.js');

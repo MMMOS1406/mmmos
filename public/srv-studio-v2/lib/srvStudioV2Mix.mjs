@@ -293,7 +293,6 @@ export function srv2MixRecordCheck(rec, cfg = SRV2_MIX_CONFIG) {
   if (!desc.includes(SRV2_MIX_AI_DISCLOSURE) && !desc.includes(SRV2_MIX_AI_DISCLOSURE_PREVIOUS)) p.push('the description must keep the AI disclosure');
   if (desc.length > 5000 || /[<>]/.test(desc)) p.push('description must be ≤ 5000 characters without < or >');
   if (tl) { const cc = srv2MixChapterCheck(desc, tl.items); if (!cc.ok) p.push(...cc.problems.map((x) => 'chapters: ' + x)); }
-  if (rec.monthKey && rec.plannedRelease && rec.plannedRelease.utcIso !== srv2MixMonthlySlot(rec.monthKey).utcIso) p.push('planned release is not the approved monthly slot');
   return { ok: !p.length, problems: p, timeline: tl };
 }
 

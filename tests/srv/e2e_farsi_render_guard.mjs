@@ -83,7 +83,7 @@ check('storage holds exactly the file sent: accepted', (await verify(5000000, 50
 check('storage cannot be asked (offline): the build is not blocked', (await verify(0, 5000000, true)) === 'ok');
 check('storage answers without a size (0): not treated as a mismatch', (await verify(0, 5000000, false)) === 'ok');
 // 7. a tab that was open before this release must reload first
-check('this release has its own build marker so older tabs refuse to render', /const SRV_FARSI_UI_BUILD='srvf-2026-12-04-a'/.test(fs.readFileSync(path.join(repo, 'public/index.html'), 'utf8')));
+check('this release has its own build marker so older tabs refuse to render', /const SRV_FARSI_UI_BUILD='srvf-2026-12-05-a'/.test(fs.readFileSync(path.join(repo, 'public/index.html'), 'utf8')));
 
 await browser.close(); stub.close && stub.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${R.filter(Boolean).length} passed, ${R.filter((x) => !x).length} failed`); process.exit(R.every(Boolean) ? 0 : 1);

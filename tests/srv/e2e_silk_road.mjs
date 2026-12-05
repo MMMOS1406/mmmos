@@ -94,7 +94,7 @@ await sleep(1000);
 const thumb = await page.evaluate((p) => _srvfPkgById(p)._srvThumbDataUrl || '', P);
 if (process.env.PROOF_DIR && thumb) fs.writeFileSync(path.join(process.env.PROOF_DIR, 'silk-road-thumbnail.jpg'), Buffer.from(thumb.split(',')[1], 'base64'));
 const ap = await page.evaluate(() => (document.querySelector('[data-srvf-publish-facts]') || {}).textContent || '');
-check('Approve shows title, playlist, category, audience, AI use, private, planned day', /Silk Road Voices \| Persian Deep House/.test(ap) && /Music/.test(ap) && /Not made for kids/.test(ap) && /synthetic content: yes/.test(ap) && /Private/.test(ap) && /Friday/.test(ap), ap || 'no panel');
+check('Approve shows title, playlist, category, audience, AI use, private, and no fixed publishing day', /Silk Road Voices \| Persian Deep House/.test(ap) && /Music/.test(ap) && /Not made for kids/.test(ap) && /synthetic content: yes/.test(ap) && /Private/.test(ap) && /VA Agent chooses the date and time/.test(ap) && !/Friday|Planned day/.test(ap), ap || 'no panel');
 // the isolated page stores files under its own address; the server accepts only the project storage address, as in production
 await page.evaluate(async (p) => { const x = _srvfPkgById(p); const fix = (u) => u && u.replace(location.origin + '/__sb', 'https://isolated.supabase.test'); x._srvLongVideoUrl = fix(x._srvLongVideoUrl); const blob = await (await fetch(x._srvThumbDataUrl)).blob(); x._srvThumbUrl = fix(await _srvUploadToStorage(p, new File([blob], 'thumb.jpg', { type: 'image/jpeg' }), 'thumb')); delete x._srvThumbDataUrl; await savePackageToSupabase(x); await _srvFarsiApproveAndPublish(p, '300'); }, P);
 for (let i = 0; i < 40; i++) { await sleep(1000); if ((await page.evaluate(() => _srvFarsiGetStage('300'))) === 'done') break; }
@@ -104,24 +104,21 @@ const m = YT.meta || { snippet: {}, status: {} };
 check('one private upload: standard title, Persian, category Music, AI disclosure, no schedule', YT.uploads === 1 && m.snippet.title === 'Silk Road Voices - Bemoon Kenaram | Persian Deep House | بمون کنارم' && m.snippet.defaultLanguage === 'fa' && m.snippet.categoryId === '10' && m.status.privacyStatus === 'private' && !m.status.publishAt && m.status.containsSyntheticMedia === true && m.status.selfDeclaredMadeForKids === false, JSON.stringify([YT.uploads, m, await page.evaluate((p) => (document.getElementById('srv-farsi-publish-status-' + p) || {}).textContent, P)]));
 check('description: paragraph, subscribe link, full lyrics without section tags, disclosure, 4 hashtags', /Bemoon Kenaram \| بمون کنارم - Persian Deep House/.test(m.snippet.description) && m.snippet.description.includes('متن آهنگ | Lyrics') && m.snippet.description.includes('تویی تمام من') && !/\[Verse/.test(m.snippet.description) && /AI-generated/.test(m.snippet.description) && (m.snippet.description.match(/#\S+/g) || []).length === 4, m.snippet.description);
 check('thumbnail set; added once to the Long playlist; settings read back and confirmed', YT.thumb === 1 && YT.items.join() === 'PLsilkRoadLong001' && done.srvPublish.verification.ok === true, JSON.stringify([YT.thumb, YT.items, done.srvPublish && done.srvPublish.verification]));
-check('production record: video id (also in the record column), metadata, listening approval, planned release', done.srvPublish.videoId === 'silkRoadVd1' && row.y === 'silkRoadVd1' && done.srvListening.by === 'CEO' && !!done.srvPublish.plannedRelease && done.srvRender.standard === 'silk-road-2', JSON.stringify([row.y, done.srvPublish && done.srvPublish.videoId]));
+check('production record: video id (also in the record column), metadata, listening approval, no fixed release day', done.srvPublish.videoId === 'silkRoadVd1' && row.y === 'silkRoadVd1' && done.srvListening.by === 'CEO' && !done.srvPublish.plannedRelease && done.srvRender.standard === 'silk-road-2', JSON.stringify([row.y, done.srvPublish && done.srvPublish.videoId]));
 check('task is Done; the SRV Studio task is untouched', (await page.evaluate(() => _srvFarsiGetStage('300'))) === 'done' && JSON.stringify((await page.evaluate(() => D.tasks.find((t) => t.id === 230))).name) === JSON.stringify(studioTask.name));
 check('no page errors (operator)', va.errors.length === 0, va.errors.join(' | '));
 
-// ── CEO: weekly planner and the homepage instruction ──
+// ── CEO: production queue and the homepage instruction ──
 const ceo = await open(browser, env, { width: 1280, height: 900 });
 await signIn(ceo.page, 'ceo');
 await ceo.page.waitForFunction(() => window.SRVF && window.MMMCadence && (D.tasks || []).length && (D.packages || []).length, { timeout: 30000 });
-const plan = await ceo.page.evaluate(() => {
+const plan = await ceo.page.evaluate(async () => {
   window.alert = () => {};
-  const before = D.tasks.length;
-  const x = _srvfPkgById(D.packages.find((p) => p.engine === 'SRV Farsi' && p.srvPublish).id); x._srvLongDurationSec = 200; // a full-length published Long
-  const first = autoCreateCadenceTasksForCurrentWeek();
-  const second = autoCreateCadenceTasksForCurrentWeek();
-  const farsi = D.tasks.filter((t) => t.engine === 'SRV Farsi' && t.status !== 'done');
-  return { before, created: first.tasks.map((t) => t.engine + ':' + t.contentFormat), again: second.created, farsi: farsi.map((t) => t.contentFormat), reasons: first.reasons };
+  await _srvEnsureMusicTasks(); const again = await _srvEnsureMusicTasks();
+  const shorts = D.tasks.filter((t) => MMMCadence.formatOf(t) === 'short' && String(MMMCadence.pairedLongId(t)) === '300');
+  return { again: again.created, shortsOf300: shorts.map((t) => t.engine + ':' + t.status), studioShorts: D.tasks.filter((t) => t.engine === 'SRV English' && t.queueCycle && MMMCadence.formatOf(t) === 'short').length, mixes: D.tasks.filter((t) => t.queueCycle && MMMCadence.formatOf(t) === 'mix').length };
 });
-check('planner: after this week\'s Long, only the missing Short is created for Silk Road Voices; nothing twice; Studio keeps its open Long', plan.created.join() === 'SRV Farsi:short' && plan.again === 0 && plan.reasons['SRV Farsi long'] === 'slot_already_filled' && plan.reasons['SRV English long'] === 'one_already_open' && plan.reasons['SRV English short'] === 'shorts_not_switched_on', JSON.stringify(plan));
+check('queue: the published Silk Road Long has exactly one Short task; nothing twice; no Studio Short or Mix while those are off', plan.shortsOf300.join() === 'SRV Farsi:assigned' && plan.again === 0 && plan.studioShorts === 0 && plan.mixes === 0, JSON.stringify(plan));
 const imp = await ceo.page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = window.MMMImprove.block('silk_road_voices', {}) + window.MMMImprove.block('srv_studio', {}); return [...d.querySelectorAll('[data-va="prepare"]')].map((b) => b.getAttribute('data-va-biz')); });
 check('homepage offers a separate VA instruction for each business', imp.join() === 'silk_road_voices,srv_studio', JSON.stringify(imp));
 check('no page errors (CEO); nothing left the isolated environment', ceo.errors.length === 0 && !env.log.some((x) => /refused outbound.*(youtube|googleapis|anthropic)/.test(x)), ceo.errors.join(' | '));

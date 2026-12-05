@@ -1879,7 +1879,7 @@ let D={
   // v13.41 — Phase 9 slice 1: operator console command log. Metadata-only, FIFO cap 100. Persisted via saveAppState.
   commandLog:[],
   // v13.48 — Phase 9 slice 5.3: per-engine paused state. Keyed by canonical engine name. Paused engines are
-  // excluded from pickAutoAssignEngine + autoCreateCadenceTasksForCurrentWeek + AUTO-ASSIGN chip rendering.
+  // excluded from the music production queue.
   enginePaused:{},
   // v13.69.49 — Phase 1 engine state model. 4 states: running|paused|maintenance|test.
   // Keyed by canonical engine name. Default = 'running' (key absent = running).
@@ -4829,12 +4829,6 @@ function computeNextRecommendedAction(){
     const done7=et.filter(t=>t.status==='done'&&t.updatedAt&&new Date(t.updatedAt).getTime()>sevenDaysAgo).length;
     return open===0&&done7===0;
   });
-  let weekScheduled=0,nextPreview=null;
-  try{
-    const _days=(typeof next7DaysSchedule==='function')?next7DaysSchedule():[];
-    _days.forEach(d=>{weekScheduled+=(d.tasks||[]).length;});
-    nextPreview=(typeof previewAutoAssignNext==='function')?previewAutoAssignNext():null;
-  }catch(_){/* fall through to cruise */}
   if(reviewPending>0)return {headline:`Approve ${reviewPending} package${reviewPending>1?'s':''} waiting on you`,cta:'Open Approvals',target:'tasks',tone:'urgent'};
   if(stuckCount>0)return {headline:`Unstick ${stuckCount} task${stuckCount>1?'s':''} sitting over 2 days`,cta:'Open Tasks',target:'tasks',tone:'urgent'};
   // v16.9.0 — CEO Decision (Remove Legacy System Tabs): these previously targeted
@@ -4847,11 +4841,6 @@ function computeNextRecommendedAction(){
   // v13.62.9 H1 patch — route all "create work" actions to TASK workflow (operator
   // never needs to understand Factory). Factory remains internal to the task flow.
   if(coldEngines.length>0)return {headline:`Start a package for ${coldEngines[0]} — cold this week`,cta:'Open Tasks',target:'tasks',tone:'info'};
-  if(weekScheduled<=2 && nextPreview && nextPreview.engine && !nextPreview.over){
-    const _mode=nextPreview.mode?(' — '+nextPreview.mode):'';
-    const _day=nextPreview.day?(' on '+nextPreview.day):'';
-    return {headline:`Light calendar (${weekScheduled} task${weekScheduled===1?'':'s'} in 7 days). Auto-assign ${nextPreview.engine.name}${_day}${_mode} to keep the loop full.`,cta:'Open Tasks',target:'tasks',tone:'info'};
-  }
   return {headline:`All engines moving. Queue up another task while the loop is healthy.`,cta:'Open Tasks',target:'tasks',tone:'cruise'};
 }
 
@@ -4868,13 +4857,9 @@ function _cmdEscapeHtml(s){
 function cmdSummarizeWeek(){
   let sig=null;
   try{sig=(typeof productionWeekSignal==='function')?productionWeekSignal():null;}catch(_){}
-  const pending=(typeof _pendingAutoCreatedTasks==='function')?_pendingAutoCreatedTasks().length:0;
-  const reservedKeys=(typeof _currentWeekReservedSlotKeys==='function')?_currentWeekReservedSlotKeys():[];
   const lines=[];
   if(sig && sig.text)lines.push(sig.text);
   else lines.push('No production signal available.');
-  if(pending>0)lines.push(`Cadence: ${pending} auto-task${pending===1?'':'s'} pending review.`);
-  if(reservedKeys.length>0)lines.push(`Reserved this week: ${reservedKeys.length} cadence slot${reservedKeys.length===1?'':'s'}.`);
   return {title:'This week',kind:'text',body:lines.join(' · '),links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdNextAction(){
@@ -4947,20 +4932,13 @@ function cmdStuck(){
   return {title:`Stuck > 2 days · ${stuck.length}`,kind:'list',body:list+more,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdPendingReview(){
-  const pending=(typeof _pendingAutoCreatedTasks==='function')?_pendingAutoCreatedTasks():[];
-  if(pending.length===0)return {title:'Pending review',kind:'text',body:'No auto-created tasks pending review.',links:[]};
-  const list=pending.map(_cmdTaskLine).join('');
-  return {title:`Pending review · ${pending.length}`,kind:'list',body:list,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
+  return {title:'Pending review',kind:'text',body:'Routine production tasks need no review. The music queue fills itself.',links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdAuto(){
   if(!Array.isArray(D.tasks))return {title:'Auto-created',kind:'text',body:'No auto-created tasks yet.',links:[]};
   const auto=D.tasks.filter(t=>t&&t.autoCreated===true).slice().sort((a,b)=>String(a.isoDate||'').localeCompare(String(b.isoDate||'')));
-  if(auto.length===0)return {title:'Auto-created',kind:'text',body:'No auto-created tasks yet. The cadence sweep runs on Tasks-tab open.',links:[]};
-  const list=auto.map(t=>{
-    const reviewTag=(String(t.reviewStatus||'')==='pending')?' <span style="color:#fbbf24;font-weight:700">[pending]</span>':' <span style="color:#22c55e;font-weight:700">[acknowledged]</span>';
-    return _cmdTaskLine(t).replace(/<\/div>$/,reviewTag+'</div>');
-  }).join('');
-  return {title:`Auto-created · ${auto.length}`,kind:'list',body:list,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
+  if(auto.length===0)return {title:'Auto-created',kind:'text',body:'No auto-created tasks yet.',links:[]};
+  return {title:`Auto-created · ${auto.length}`,kind:'list',body:auto.map(_cmdTaskLine).join(''),links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdSchedule(){
   let days=[];
@@ -4977,16 +4955,9 @@ function cmdSchedule(){
   return {title:`Schedule · ${totalActive} active over 7d`,kind:'list',body:rows,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdCadence(){
-  if(!Array.isArray(ENGINES_CONFIG))return {title:'Cadence',kind:'error',body:'ENGINES_CONFIG missing.',links:[]};
-  const reservedKeys=(typeof _currentWeekReservedSlotKeys==='function')?_currentWeekReservedSlotKeys():[];
-  const pending=(typeof _pendingAutoCreatedTasks==='function')?_pendingAutoCreatedTasks().length:0;
-  const dayRows=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map(d=>{
-    const engines=ENGINES_CONFIG.filter(e=>Array.isArray(e.cadenceDays)&&e.cadenceDays.indexOf(d)>=0);
-    const icons=engines.length?engines.map(e=>(e.icon||'')+' '+e.name).join(' · '):'<span style="color:#4a5568;font-style:italic">free / overflow</span>';
-    return `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim);min-width:80px">${d}</span><span style="color:var(--text);text-align:right">${icons}</span></div>`;
-  }).join('');
-  const footer=`<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,0.08);font-size:10px;color:var(--dim);font-family:'JetBrains Mono',monospace">Reserved this week: <span style="color:#a78bfa;font-weight:700">${reservedKeys.length}</span> slot${reservedKeys.length===1?'':'s'} · Pending review: <span style="color:#fbbf24;font-weight:700">${pending}</span></div>`;
-  return {title:'Rotation cadence',kind:'list',body:dayRows+footer,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
+  const q=window.MMMCadence?window.MMMCadence.queue(D.tasks||[]):[];
+  const body='<div style="font-size:11px;color:var(--text);line-height:1.7">Weekly: SRV Studio Long → its Short → Silk Road Voices Long → its Short. After four weeks of a month: SRV Studio Mix → Silk Road Voices Mix.<br>Open now: '+q.length+(q.length?' · next: '+_cmdEscapeHtml(_srvBusinessLabel(q[0].engine)+' '+_srvQueueItemText(q[0])):'')+'</div>';
+  return {title:'Production sequence',kind:'list',body:body,links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 function cmdStrongest(){
   const stats=_engineStatsThisWeek();
@@ -5058,16 +5029,12 @@ function cmdVersion(){
   // v13.43-aware mini status card. Lives in the bundle so it always reports the actual deploy.
   const CURRENT='v13.69.46';
   const tasksCount=Array.isArray(D.tasks)?D.tasks.length:0;
-  const pendingCount=(typeof _pendingAutoCreatedTasks==='function')?_pendingAutoCreatedTasks().length:0;
   const logSize=Array.isArray(D.commandLog)?D.commandLog.length:0;
-  const reservedCount=(typeof _currentWeekReservedSlotKeys==='function')?_currentWeekReservedSlotKeys().length:0;
   const rows=[
     `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Build</span><span style="color:#c9a84c;font-weight:700">${CURRENT}</span></div>`,
     `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Phase 8 (automation)</span><span style="color:#22c55e;font-weight:700">COMPLETE</span></div>`,
     `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Phase 9 (console)</span><span style="color:#c9a84c;font-weight:700">slice 5.4 live (4 of N writes)</span></div>`,
     `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Tasks in memory</span><span style="color:var(--text)">${tasksCount}</span></div>`,
-    `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Pending review</span><span style="color:${pendingCount>0?'#fbbf24':'var(--text)'};font-weight:${pendingCount>0?'700':'400'}">${pendingCount}</span></div>`,
-    `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Cadence slots reserved this week</span><span style="color:${reservedCount>0?'#a78bfa':'var(--text)'};font-weight:${reservedCount>0?'700':'400'}">${reservedCount}</span></div>`,
     `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;font-family:'JetBrains Mono',monospace"><span style="color:var(--dim)">Console log entries</span><span style="color:var(--text)">${logSize}/100</span></div>`,
   ];
   return {title:'System status',kind:'list',body:rows.join(''),links:[]};
@@ -5209,6 +5176,7 @@ function cmdCreateTask(q,opts){
     const list=ENGINES_CONFIG.map(e=>(e.icon||'')+' '+e.name).join(', ');
     return {title:'Engine not found',kind:'error',body:`No engine matches "${_cmdEscapeHtml(engineRaw)}". Try one of: ${_cmdEscapeHtml(list)}`,links:[]};
   }
+  if(cfg.name==='SRV Farsi'||cfg.name==='SRV English')return {title:'Created automatically',kind:'error',body:'Music production tasks are added by the production queue. Nothing is created by hand.',links:[]};
   // Day decision
   let day,onCadence;
   if(dayArg){
@@ -5275,51 +5243,10 @@ function cmdCreateTask(q,opts){
 // Flips auto-created tasks from reviewStatus:'pending' to 'acknowledged'.
 // Multi-target write — emits _mutationTargetIds so undo can restore each one.
 function cmdMarkReviewed(q,opts){
-  opts=opts||{};
-  const preview=opts.preview===true;
-  if(currentUser?.id!=='admin')return {title:'Permission denied',kind:'error',body:'Admin-only.',links:[]};
-  if(!Array.isArray(D.tasks))D.tasks=[];
-  // Parse: capture optional numeric ID. Aliases: mark reviewed | mark all reviewed | acknowledge | ack
-  const m=String(q||'').match(/^(?:mark\s+(?:all\s+)?reviewed|acknowledge|ack)(?:\s+(\d+))?$/i);
-  const idArg=(m&&m[1])?parseInt(m[1],10):null;
-  let targets=[];
-  if(idArg!=null){
-    // Single-task form
-    const t=D.tasks.find(x=>x&&x.id===idArg);
-    if(!t)return {title:'Task not found',kind:'error',body:`Task #${idArg} doesn't exist.`,links:[]};
-    if(t.autoCreated!==true)return {title:'Not auto-created',kind:'error',body:`Task #${idArg} isn't an auto-created task; nothing to review.`,links:[]};
-    if(String(t.reviewStatus||'')!=='pending')return {title:'Already acknowledged',kind:'error',body:`Task #${idArg} is already acknowledged.`,links:[]};
-    targets=[t];
-  }else{
-    // All-form: every auto-created + pending task
-    targets=D.tasks.filter(t=>t&&t.autoCreated===true&&String(t.reviewStatus||'')==='pending');
-    if(targets.length===0)return {title:'Nothing to mark',kind:'error',body:'No auto-created tasks pending review.',links:[]};
-  }
-  // PREVIEW
-  if(preview){
-    const lines=targets.slice(0,5).map(_cmdTaskLine).join('');
-    const more=targets.length>5?`<div style="margin-top:6px;font-size:10px;color:var(--dim)">+${targets.length-5} more</div>`:'';
-    const header=`<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:8px">Will mark <strong>${targets.length}</strong> task${targets.length===1?'':'s'} as <span style="color:#22c55e;font-weight:700">acknowledged</span>:</div>`;
-    return {title:'Mark reviewed',kind:'preview',body:header+lines+more,links:[]};
-  }
-  // COMMIT
-  const ts=Date.now();
-  const ids=[];
-  targets.forEach(t=>{
-    t.reviewStatus='acknowledged';
-    t.reviewedAt=ts;
-    ids.push(t.id);
-  });
-  return {
-    title:'Reviewed',
-    kind:'success',
-    body:`✓ Marked ${ids.length} task${ids.length===1?'':'s'} as acknowledged.<div style="margin-top:6px;font-size:10px;color:var(--dim)">Type <code>undo</code> within 5 minutes to restore review-pending status.</div>`,
-    links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}],
-    _mutationTargetIds:ids,
-  };
+  return {title:'No review needed',kind:'text',body:'Routine production tasks need no review.',links:[]};
 }
 // v13.48 — Phase 9 slice 5.3: pause / resume engine writable commands.
-// Toggles D.enginePaused[engineName]. Paused engines are excluded from pickAutoAssignEngine + cadence auto-create.
+// Toggles D.enginePaused[engineName]. Paused engines get no new tasks.
 // _mutationTargetIds carries the canonical engine name in a single-element array so cmdUndo can reverse the toggle.
 function _resolveEngineFromArg(arg){
   if(!Array.isArray(ENGINES_CONFIG))return null;
@@ -5394,8 +5321,8 @@ function cmdResumeEngine(q,opts){
   }
   // v13.69.49 — canonical setter keeps D.engineState + D.enginePaused in sync
   _setEngineState(cfg.name,'running');
-  _cadenceAutoRanThisSession=false;
-  try{autoCreateCadenceTasksForCurrentWeek();}catch(_){}
+  _srvMusicQueueStarted=false;
+  try{_srvMusicQueueOnce();}catch(_){}
   const _dashAfterResume=_renderEngineControlDashboard();
   return {
     title:'Engine resumed',
@@ -5534,8 +5461,8 @@ function cmdEngineControl(q,opts){
   _setEngineState(cfg.name,targetState);
   // For resume: re-run cadence so tasks appear immediately
   if(targetState==='running'){
-    _cadenceAutoRanThisSession=false;
-    try{autoCreateCadenceTasksForCurrentWeek();}catch(_){}
+    _srvMusicQueueStarted=false;
+    try{_srvMusicQueueOnce();}catch(_){}
   }
   saveAppState&&saveAppState();
   const successMsg=targetState==='running'
@@ -5557,63 +5484,9 @@ function cmdEngineControl(q,opts){
     mutationMeta:[{engineName:cfg.name,prevState:currentState,newState:targetState}],
   };
 }
-// v13.49 — Phase 9 slice 5.4: assign next package. Console wrapper around the existing
-// + Auto-assign next task button logic. Preview shows what previewAutoAssignNext() would do;
-// commit mirrors autoAssignNextTask's task shape verbatim so downstream behavior is identical
-// to the button (auto-assign flag, assignmentReason format, ISO date, cadence tag).
+// Manual assignment retired (CEO 2026-12-05): the production queue fills itself.
 function cmdAssignNextPackage(q,opts){
-  opts=opts||{};
-  const preview=opts.preview===true;
-  if(currentUser?.id!=='admin')return {title:'Permission denied',kind:'error',body:'Admin-only.',links:[]};
-  if(typeof previewAutoAssignNext!=='function')return {title:'Helper missing',kind:'error',body:'previewAutoAssignNext is not available — auto-assign cannot run.',links:[]};
-  const previewState=previewAutoAssignNext();
-  if(!previewState||!previewState.engine){
-    return {title:'No engine available',kind:'error',body:'No engine has remaining capacity (all paused or at-cap). Resume an engine or wait for capacity to free up.',links:[]};
-  }
-  const engine=previewState.engine;
-  const day=previewState.day;
-  const mode=previewState.mode||(Array.isArray(engine.modes)&&engine.modes.length?engine.modes[0]:null);
-  const isoDate=previewState.isoDate||((typeof _isoDateForDayName==='function')?_isoDateForDayName(day):null);
-  const onCadence=!!previewState.onCadence;
-  const overCap=!!previewState.over;
-  const cap=previewState.cap;
-  const load=previewState.load;
-  if(preview){
-    const cadencePill=onCadence?'<span style="color:#a78bfa;font-weight:700">(cadence)</span>':'<span style="color:#f59e0b;font-weight:700">(off-cadence)</span>';
-    const warnings=overCap?`<div style="margin-top:8px;padding:8px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:6px;font-size:11px;color:#fbbf24">⚠️ Engine over capacity (${load}/${cap}) — confirm to add anyway.</div>`:'';
-    const body=`<div style="font-size:13px;color:var(--text);line-height:1.5">${(engine.icon||'')} <strong>${_cmdEscapeHtml(engine.name)}</strong> · ${_cmdEscapeHtml(day||'(no day)')} ${cadencePill}${isoDate?' ('+_cmdEscapeHtml(isoDate)+')':''} · ${_cmdEscapeHtml(mode||'Auto')}</div>`+warnings;
-    return {title:'Assign next package',kind:'preview',body,links:[]};
-  }
-  // COMMIT — mirror autoAssignNextTask's task shape exactly (same fields, same reason format).
-  if(!Array.isArray(D.tasks))D.tasks=[];
-  const nextId=D.tasks.reduce((m,t)=>Math.max(m,Number(t?.id)||0),0)+1;
-  const cadenceTag=onCadence?'[cadence]':'[off-cadence]';
-  const reason='[console-assign-next] v13.49 '+cadenceTag+' Lowest load: '+engine.name+' '+load+'/'+cap+' · day picked: '+(day||'?')+(isoDate?(' ('+isoDate+')'):'')+(onCadence?' (cadence day)':' (cadence days full, fell back to first open)');
-  const task={
-    id:nextId,
-    channel:(typeof _autoAssignChannelFor==='function')?_autoAssignChannelFor(engine):'',
-    name:engine.name+' — '+(mode||'Auto')+' · Short (console-auto)', // v13.69.32
-    platform:(typeof _autoAssignPlatformFor==='function')?_autoAssignPlatformFor(engine):'All',
-    day,
-    isoDate,
-    status:'assigned',
-    subStage:null,
-    engine:engine.name,
-    mood:mode||'',
-    contentType:(typeof _autoAssignContentTypeFor==='function')?_autoAssignContentTypeFor(engine):'',
-    autoAssigned:true,
-    consoleAssignedNext:true,
-    assignmentReason:reason,
-    createdAt:Date.now(),
-  };
-  D.tasks.push(task);
-  return {
-    title:'Task assigned',
-    kind:'success',
-    body:`✓ Auto-assigned task #${nextId} — ${(engine.icon||'')} <strong>${_cmdEscapeHtml(engine.name)}</strong> · ${_cmdEscapeHtml(day||'')} ${isoDate?'('+_cmdEscapeHtml(isoDate)+')':''} · ${_cmdEscapeHtml(mode||'Auto')}.<div style="margin-top:6px;font-size:10px;color:var(--dim)">Type <code>undo</code> within 5 minutes to reverse.</div>`,
-    links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}],
-    _mutationTargetIds:[nextId],
-  };
+  return {title:'Nothing to assign',kind:'text',body:'The production queue fills automatically. There is no manual assignment.',links:[{label:'Open Tasks tab →',action:"renderTab('tasks')"}]};
 }
 // ─────────────────────────────────────────────────────────────────────────
 // v13.49.5 — Ship B (R4 + R5): two new workflow-stage writables.
@@ -5808,7 +5681,7 @@ function cmdUndo(q,opts){
       return {title:'Undo — restore engine state',kind:'preview',body:`Will restore ${icon} <strong>${_cmdEscapeHtml(engineName)}</strong>: <strong>${curStateNow.toUpperCase()}</strong> → <strong>${prevState.toUpperCase()}</strong>.`,links:[]};
     }
     _setEngineState(engineName,prevState);
-    if(prevState==='running'){_cadenceAutoRanThisSession=false;try{autoCreateCadenceTasksForCurrentWeek();}catch(_){}}
+    if(prevState==='running'){_srvMusicQueueStarted=false;try{_srvMusicQueueOnce();}catch(_){}}
     const _dashUndo=_renderEngineControlDashboard();
     return {title:'Undone',kind:'success',body:`${icon} <strong>${_cmdEscapeHtml(engineName)}</strong> restored to <strong>${prevState.toUpperCase()}</strong>.<hr style="border-color:rgba(255,255,255,0.08);margin:8px 0">${_dashUndo.body}`,links:[{label:'Open Engines tab →',action:"renderTab('engines')"}],_mutationTargetIds:[engineName]};
   }
@@ -5883,12 +5756,12 @@ const COMMAND_ROUTES=[
   // v13.45 — slice 5.1 writable commands. mutates:true → dispatcher diverts to preview+confirm.
   {match:/^(create|add|new)\s+task(?:\s+.+)?$/i, handler:cmdCreateTask, label:'create task', example:'create task Farsi', mutates:true},
   // v13.46 — slice 5.2: mark reviewed. Single (mark reviewed 8) or all-form (mark reviewed). Aliases: acknowledge, ack.
-  {match:/^(?:mark\s+(?:all\s+)?reviewed|acknowledge|ack)(?:\s+\d+)?$/i, handler:cmdMarkReviewed, label:'mark reviewed', example:'mark reviewed', mutates:true},
+  {match:/^(?:mark\s+(?:all\s+)?reviewed|acknowledge|ack)(?:\s+\d+)?$/i, handler:cmdMarkReviewed, label:'mark reviewed', example:'mark reviewed', mutates:false},
   // v13.48 — slice 5.3: pause/resume engine. Captures engine name. Three-tier matcher in handler.
   {match:/^pause(?:\s+engine)?\s+.+$/i, handler:cmdPauseEngine, label:'pause engine', example:'pause engine NextWave', mutates:true},
   {match:/^resume(?:\s+engine)?\s+.+$/i, handler:cmdResumeEngine, label:'resume engine', example:'resume engine NextWave', mutates:true},
-  // v13.49 — slice 5.4: assign next package. Wraps existing autoAssignNextTask logic in write-confirm flow.
-  {match:/^(?:assign\s+next(?:\s+package)?|auto\s+assign)$/i, handler:cmdAssignNextPackage, label:'assign next package', example:'assign next', mutates:true},
+  // Manual assignment retired: the command only says so.
+  {match:/^(?:assign\s+next(?:\s+package)?|auto\s+assign)$/i, handler:cmdAssignNextPackage, label:'assign next package', example:'assign next', mutates:false},
   // v13.49.5 — Ship B / R4: workflow stage advance review → uploading. Single (pass review 42) or batch (pass all review / pass review).
   {match:/^pass\s+(?:all\s+)?review(?:\s+\d+)?$/i, handler:cmdPassReview, label:'pass review', example:'pass all review', mutates:true},
   // v13.49.5 — Ship B / R5: skip-to-done shortcut. SINGLE FORM ONLY by design (mass-marking videos as uploaded is too risky for a misclick).
@@ -8013,7 +7886,7 @@ function _renderHomeLegacy(){
             const toneColor=sig.tone==='busy'?'#22c55e':(sig.tone==='idle'?'#6b7280':'#3b82f6');
             const toneBg=sig.tone==='busy'?'rgba(34,197,94,0.08)':(sig.tone==='idle'?'rgba(107,114,128,0.08)':'rgba(59,130,246,0.08)');
             const toneBorder=sig.tone==='busy'?'rgba(34,197,94,0.25)':(sig.tone==='idle'?'rgba(107,114,128,0.25)':'rgba(59,130,246,0.25)');
-            return `<button onclick="renderTab('tasks')" title="Open Tasks for full 7-day calendar" style="background:${toneBg};border:1px solid ${toneBorder};border-radius:999px;padding:4px 10px;font-size:10px;font-weight:700;color:${toneColor};letter-spacing:0.5px;cursor:pointer;font-family:'JetBrains Mono',monospace">THIS WEEK ${sig.totalScheduled}</button>`;
+            return `<button onclick="renderTab('tasks')" title="Open the production queue" style="background:${toneBg};border:1px solid ${toneBorder};border-radius:999px;padding:4px 10px;font-size:10px;font-weight:700;color:${toneColor};letter-spacing:0.5px;cursor:pointer;font-family:'JetBrains Mono',monospace">THIS WEEK ${sig.totalScheduled}</button>`;
           })()}
         </div>
         ${(()=>{
@@ -11296,7 +11169,7 @@ function _nextWaveResetPublishCalendar(){
 }
 // What is due for a business: its next open production task, or why nothing is.
 function _srvCadencePanel(engine,label,accent,current,startFn,stageFn){
-  var h='<div class="card" style="margin-bottom:12px;padding:20px">';
+  var h='<div class="card" data-engine-panel="'+engine+'" style="margin-bottom:12px;padding:20px">';
   h+='<div style="font-size:11px;font-weight:800;color:'+accent+';letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:14px">'+label+'</div>';
   const next=current||(window.MMMCadence?window.MMMCadence.nextTask(D.tasks,engine):null);
   if(next){
@@ -11305,12 +11178,12 @@ function _srvCadencePanel(engine,label,accent,current,startFn,stageFn){
     const colors={generate:'#c9a84c',review:'#3b82f6',build:'#8b5cf6',approve:'#f59e0b',publish:'#22c55e',done:'#22c55e'};
     h+=_renderOperatorLifecycleBar(stage,colors[stage]||'#c9a84c');
     h+='<div style="font-size:15px;font-weight:800;color:#fff;margin-bottom:4px">'+escHTML(next.name||label)+'</div>';
-    h+='<div style="font-size:11px;color:var(--dim);margin-bottom:14px">'+(fmt==='mix'?'Mix (monthly)':fmt==='long'?'Long (weekly)':'Short (weekly)')+'</div>';
+    h+='<div style="font-size:11px;color:var(--dim);margin-bottom:14px">'+(fmt==='mix'?'Mix (monthly)':fmt==='long'?'Long (weekly)':'Short (weekly)'+(window.MMMCadence&&window.MMMCadence.pairedLongId(next)!=null&&/^\d+$/.test(String(window.MMMCadence.pairedLongId(next)))?' · from Long #'+escHTML(String(window.MMMCadence.pairedLongId(next))):''))+'</div>';
     h+='<button onclick="openExec(\''+escHTML(String(next.id))+'\')" style="width:100%;padding:12px;background:var(--gold);border:none;border-radius:10px;color:#000;font-weight:800;font-size:13px;cursor:pointer;font-family:\'Syne\',sans-serif">Open task</button>';
   } else {
     h+='<div style="font-size:12px;font-weight:800;color:#22c55e;margin-bottom:6px">Nothing due now</div>';
-    h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Long and one Short each week, one Mix each month. A Short needs a published Long.</div>';
-    h+='<button onclick="'+startFn+'()" style="width:100%;padding:9px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--gold);font-weight:700;font-size:11px;cursor:pointer">Check the schedule</button>';
+    h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Long and one Short each week, one Mix each month. MMMOS adds the next tasks automatically.</div>';
+    h+='<button onclick="'+startFn+'()" style="width:100%;padding:9px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--gold);font-weight:700;font-size:11px;cursor:pointer">Check the queue</button>';
   }
   return h+'</div>';
 }
@@ -11767,11 +11640,11 @@ function renderSmmExecMode(taskId){
   return h;
 }
 
-// Weekly music tasks for the operator (CEO order 2026-12-05): the server plans and adds the missing Silk Road Voices and SRV
-// Studio Long/Short tasks; this tab only takes them into its own copy (and into its merge base, so a later save stays clean).
-let _srvVaCadenceStarted=false;
-async function _srvVaEnsureMusicTasks(){
-  if(!(currentUser&&currentUser.id==='va')||!_sbFinanceVerified)return {created:0};
+// The server plans and adds the missing music production tasks; this tab only takes them into its own copy (and into its
+// merge base, so a later save stays clean). Runs once per page session for the VA and the CEO.
+let _srvMusicQueueStarted=false;
+async function _srvEnsureMusicTasks(){
+  if(!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return {created:0};
   try{
     const r=await fetch('/api/ops?action=srv_music_cadence',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const d=await r.json().catch(function(){return {};});
@@ -11781,22 +11654,23 @@ async function _srvVaEnsureMusicTasks(){
       if(!holder)return;
       if(!Array.isArray(holder.tasks))holder.tasks=[];
       d.created.forEach(function(t){if(!holder.tasks.some(function(x){return x&&x.engine===t.engine&&String(x.id)===String(t.id);})){holder.tasks.push(JSON.parse(JSON.stringify(t)));if(holder===D)added++;}});
+      (d.reviewed||[]).forEach(function(m){holder.tasks.forEach(function(x){if(x&&x.engine===m.engine&&String(x.id)===String(m.id))x.reviewStatus='not_required';});});
       holder.cadenceAutoCreatedSlots=Object.assign({},holder.cadenceAutoCreatedSlots||{},d.slots||{});
     };
     into(D); into(_sbFinanceBase);
-    return {created:added,skipped:d.skipped};
+    return {created:added,reviewed:(d.reviewed||[]).length,skipped:d.skipped};
   }catch(e){return {created:0,error:String(e&&e.message||e)};}
 }
-function _srvVaCadenceOnce(){
-  if(_srvVaCadenceStarted||!(currentUser&&currentUser.id==='va')||!_sbFinanceVerified)return;
-  _srvVaCadenceStarted=true;
-  _srvVaEnsureMusicTasks().then(function(r){
-    if(r.error){_srvVaCadenceStarted=false;console.warn('[music-cadence] weekly tasks not checked:',r.error);return;}
-    if(r.created&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
+function _srvMusicQueueOnce(){
+  if(_srvMusicQueueStarted||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return;
+  _srvMusicQueueStarted=true;
+  _srvEnsureMusicTasks().then(function(r){
+    if(r.error){_srvMusicQueueStarted=false;console.warn('[music-queue] not checked:',r.error);return;}
+    if((r.created||r.reviewed)&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
   });
 }
 function renderVAOperatorMode(tab){
-  setTimeout(_srvVaCadenceOnce,0);
+  setTimeout(_srvMusicQueueOnce,0);
   const tasks=D.tasks||[];
   const allPending=tasks.filter(function(t){return t.status!=='done'&&t.status!=='uploaded';});
   // v13.74.13 — per-engine independent panels: Farsi + English fully decoupled
@@ -11817,8 +11691,9 @@ function renderVAOperatorMode(tab){
   const _fFoc=vaFocusTaskId?farsiPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _eFoc=vaFocusTaskId?engPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _nwFoc=vaFocusTaskId?nwPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null; // v13.94.0
-  const farsiCurrent=_fFoc||farsiPending[0]||null;
-  const engCurrent=_eFoc||engPending[0]||null;
+  const _next=function(name){return window.MMMCadence?window.MMMCadence.nextTask(tasks,name):null;}; // the queue decides what is due
+  const farsiCurrent=_fFoc||_next('SRV Farsi')||farsiPending[0]||null;
+  const engCurrent=_eFoc||_next('SRV English')||engPending[0]||null;
   // Phase 4.4B — vaFocusTaskId is in-memory only (let vaFocusTaskId=null at
   // module scope) and does not survive a page reload/new tab, at which point
   // this used to silently fall back to nwPending[0] -- the OLDEST non-done
@@ -11853,6 +11728,7 @@ function renderVAOperatorMode(tab){
   if(typeof window!=='undefined'&&window.MMMTasks)html+=window.MMMTasks.center();
   // Header
   html+='<div style="font-size:13px;font-weight:800;color:var(--gold);letter-spacing:2px;margin-bottom:16px;font-family:\'JetBrains Mono\',monospace">⚙️ OPERATOR MODE</div>';
+  html+=renderMusicQueueCard();
 
   // v13.74.13 — restore proven if(!current) structure; minimal visual fix only (no shared "All Queues Clear" wrapper)
   if(!current){
@@ -11894,7 +11770,7 @@ function renderVAOperatorMode(tab){
       }
     } else {
       html+='<div class="card" style="text-align:center;padding:30px 20px">';
-      html+='<button onclick="vaResetWeek()" style="width:100%;padding:14px;background:var(--gold);border:none;border-radius:10px;color:#000;font-weight:800;font-size:14px;cursor:pointer;font-family:\'Syne\',sans-serif">⚡ Start New Week</button>';
+      html+='<div style="font-size:12px;color:var(--dim)">All production businesses are paused.</div>';
       html+='</div>';
     }
     // v15.7.0 — same Current Task + Operator Progress cards (VA context only; admin gets them from renderTasks)
@@ -12470,51 +12346,16 @@ function _srvEnglishPlaylistCategory(mode){
   if(m.includes('emotional'))return'emotional';
   return'romantic';
 }
-function _srvEnglishResetPublishCalendar(){
-  D.srvEnglishTaskSeq=0;
-  D.srvEnglishLastScheduledMs=0;
-  (D.tasks||[]).forEach(function(t){
-    const isEng=(t.engine&&(t.engine.includes('English')||t.engine.includes('🎵')));
-    if(isEng&&t.status!=='done'){
-      delete t.publishAt;
-      delete t.publishDay;
-      delete t.publishLabel;
-      delete t.scheduledPublishLabel;
-    }
-  });
-  if(typeof saveData==='function')saveData();
-  if(typeof saveAppState==='function')saveAppState();
-  if(typeof renderTab==='function')renderTab(typeof currentTab!=='undefined'?currentTab:'tasks');
-  const _nextFri=new Date(); _nextFri.setDate(_nextFri.getDate()+((5-_nextFri.getDay()+7)%7||7));
-  const _nextSat=new Date(_nextFri); _nextSat.setDate(_nextFri.getDate()+1);
-  const _nextSun=new Date(_nextFri); _nextSun.setDate(_nextFri.getDate()+2);
-  const _fmt=function(d){return d.toLocaleDateString('en-US',{month:'short',day:'numeric'});};
-  alert('SRV English calendar reset ✓\nThe next SRV Studio Long publishes Fri '+_fmt(_nextFri)+'.');
-}
 // v13.74.0 — one-click production task for SRV English
 function vaStartEnglishProductionTask(){_srvStartDueTask('SRV English');}
 // v13.69.97 — one-click production task from rotation (no manual picking)
 function vaStartFarsiProductionTask(){_srvStartDueTask('SRV Farsi');}
-function _srvStartDueTask(engine){
-  autoCreateCadenceTasksForCurrentWeek();
+async function _srvStartDueTask(engine){
+  const r=await _srvEnsureMusicTasks();
   const next=window.MMMCadence?window.MMMCadence.nextTask(D.tasks,engine):null;
-  if(!next){
-    const r=window.MMMCadence?window.MMMCadence.plan(_srvCadenceInput(engine)):{skipped:{}};
-    alert('Nothing is due: '+Object.keys(r.skipped).map(function(f){return f+' — '+(window.MMMCadence.REASONS[r.skipped[f]]||r.skipped[f]);}).join(' · '));
-    return;
-  }
-  saveData();
+  if(!next){alert(r.error?'The queue could not be checked: '+r.error:'Nothing is open for this business. MMMOS adds the next tasks automatically.');return;}
   if(typeof vaFocusTaskId!=='undefined')vaFocusTaskId=next.id;
   if(typeof renderTab==='function')renderTab('tasks');
-  window.scrollTo(0,0);
-}
-function vaResetWeek(){
-  D.tasks=D.tasks.map(function(t){return Object.assign({},t,{status:'assigned',subStage:null});});
-  try{
-    localStorage.removeItem('mmm_task_statuses');
-  }catch(e){}
-  saveData();
-  document.getElementById('mainContent').innerHTML=renderVAOperatorMode(currentTab);
   window.scrollTo(0,0);
 }
 
@@ -13441,6 +13282,7 @@ function _purgePausedEngineOrphans(){
   D.tasks = D.tasks.filter(t => {
     if(!t) return false;
     if(pausedNames.indexOf(t.engine) < 0) return true;       // not on a paused engine — keep
+    if(t.engine==='SRV Farsi'||t.engine==='SRV English') return true; // production queue records are never deleted (CEO 2026-12-05)
     if(t.status !== 'assigned') return true;                 // operator already touched it — keep
     if(t.consoleCreated === true) return true;               // operator typed `create task X` deliberately — respect
     return false;                                            // paused + assigned + system-generated → orphan, remove
@@ -13474,23 +13316,6 @@ function _isEngineInMaintenance(engineName){ return _getEngineState(engineName)=
 function _isEnginePaused(engineName){
   const s=_getEngineState(engineName);
   return s==='paused'||s==='maintenance'||s==='test';
-}
-function pickAutoAssignEngine(){
-  // Lowest loadRatio = load / weeklyCapacity. Tiebreak by ENGINES_CONFIG declaration order.
-  // v13.48 — slice 5.3: paused engines are excluded entirely from the candidate pool.
-  if(!Array.isArray(ENGINES_CONFIG)||!ENGINES_CONFIG.length)return null;
-  let best=null,bestRatio=Infinity,bestIdx=Infinity;
-  for(let i=0;i<ENGINES_CONFIG.length;i++){
-    const e=ENGINES_CONFIG[i];
-    if(_isEnginePaused(e.name))continue; // skip paused engines
-    const cap=(typeof e.weeklyCapacity==='number'&&e.weeklyCapacity>0)?e.weeklyCapacity:1;
-    const load=engineWeeklyLoad(e.name);
-    const ratio=load/cap;
-    if(ratio<bestRatio||(ratio===bestRatio&&i<bestIdx)){
-      best=e;bestRatio=ratio;bestIdx=i;
-    }
-  }
-  return best;
 }
 function pickOpenDayForEngine(configName){
   // v13.38 — Phase 8 slice 3a: cadence-aware. Returns {day, onCadence}.
@@ -13532,23 +13357,6 @@ function _autoAssignPlatformFor(engineConfig){
 function _autoAssignChannelFor(engineConfig){
   // Mirror existing D.tasks pattern — channel == engine for content engines
   return engineConfig?.name||'';
-}
-// v13.29 — Phase 8 slice 2a: scheduling visibility (preview hint + 7-day peek). Pure UI helpers, no data model change.
-function previewAutoAssignNext(){
-  // Returns what the next auto-assign click WOULD do, without mutating anything
-  const engine=pickAutoAssignEngine();
-  if(!engine)return null;
-  const cap=(typeof engine.weeklyCapacity==='number'&&engine.weeklyCapacity>0)?engine.weeklyCapacity:1;
-  const load=engineWeeklyLoad(engine.name);
-  // v13.38 — pickOpenDayForEngine now returns {day, onCadence}
-  const dayPick=pickOpenDayForEngine(engine.name);
-  const day=(dayPick&&typeof dayPick==='object')?dayPick.day:dayPick;
-  const onCadence=!!(dayPick&&typeof dayPick==='object'&&dayPick.onCadence);
-  // v13.35 — expose the precise ISO date for the picked day so calendar surfaces can pin it exactly
-  const isoDate=(typeof _isoDateForDayName==='function')?_isoDateForDayName(day):null;
-  const mode=(Array.isArray(engine.modes)&&engine.modes.length)?engine.modes[0]:null;
-  const over=load>=cap;
-  return {engine,cap,load,day,isoDate,mode,over,onCadence};
 }
 function _dayNameForDate(d){
   return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()];
@@ -13609,96 +13417,20 @@ function _setTasksCalendarWeek(w){
   const el=document.getElementById('mainContent');
   if(el && typeof renderTasks==='function')el.innerHTML=renderTasks();
 }
-// v13.31 — Production-week signal for Home (Mission Control)
-// One concise line that fuses the 7-day calendar with the auto-assign preview,
-// so admins see the week's load + the next move without leaving Home.
+// Home signal: the music production queue in one line.
 function productionWeekSignal(){
   try{
-    const days=(typeof next7DaysSchedule==='function')?next7DaysSchedule():[];
-    const preview=(typeof previewAutoAssignNext==='function')?previewAutoAssignNext():null;
-    let totalScheduled=0,busiest=null,busiestCount=0,todayCount=0;
-    days.forEach(d=>{
-      totalScheduled+=d.tasks.length;
-      if(d.isToday)todayCount=d.tasks.length;
-      if(d.tasks.length>busiestCount){busiestCount=d.tasks.length;busiest=d;}
-    });
-    let main='';
-    if(totalScheduled===0){
-      main='No tasks on the 7-day calendar';
-    }else if(totalScheduled===1){
-      const t=busiest.tasks[0];
-      const nm=(t&&(t.name||t.title||t.task))||'task';
-      // v13.32 — when the lone task is today, lead with "today" not the day name
-      main=busiest.isToday?('1 task today — '+nm):('1 task this week · '+busiest.dayName+' — '+nm);
-    }else if(totalScheduled===2){
-      // v13.34 — when only 2 tasks total, list both inline (more useful than aggregate stats)
-      const clip=(s)=>{ s=String(s||'task'); return s.length>24?(s.slice(0,22)+'…'):s; };
-      const items=[];
-      days.forEach(d=>{
-        (d.tasks||[]).forEach(t=>{
-          const nm=clip((t&&(t.name||t.title||t.task))||'task');
-          const dayLabel=d.isToday?'today':d.dayName;
-          items.push(nm+' ('+dayLabel+')');
-        });
-      });
-      main='2 tasks this week · '+items.join(' · ');
-    }else if(busiestCount===1){
-      // v13.34 — when all scheduled days are tied at 1 task each, "spread across" reads truer than "busiest"
-      const todayBit=todayCount>0?(' · '+todayCount+' today'):'';
-      main=totalScheduled+' tasks spread across 7 days'+todayBit;
-    }else{
-      // v13.32 — collapse redundancy when busiest day IS today
-      const busiestIsToday=!!(busiest&&busiest.isToday);
-      const busiestBit=busiestIsToday
-        ? ('busiest today ('+busiestCount+')')
-        : ('busiest '+busiest.dayName+' ('+busiestCount+')'+(todayCount>0?(' · '+todayCount+' today'):''));
-      main=totalScheduled+' tasks across 7 days · '+busiestBit;
-    }
-    let nextMove='';
-    if(preview&&preview.engine){
-      const mode=preview.mode?(' · '+preview.mode):'';
-      const dayBit=preview.day?(' · '+preview.day):'';
-      const overBit=preview.over?' (at capacity)':'';
-      nextMove='Auto-assign → '+preview.engine.name+dayBit+mode+overBit;
-    }else{
-      nextMove='No auto-assign target available';
-    }
-    const tone=totalScheduled===0?'idle':(busiestCount>=3?'busy':'active');
-    return {text:main+'  ·  '+nextMove,tone,totalScheduled,busiestCount};
-  }catch(e){console.warn('[v13.31] productionWeekSignal error',e);return null;}
+    const q=window.MMMCadence?window.MMMCadence.queue(D.tasks||[]):[];
+    const text=q.length?(q.length+' music production task'+(q.length===1?'':'s')+' in the queue  ·  next: '+_srvBusinessLabel(q[0].engine)+' '+_srvQueueItemText(q[0])):'The music production queue is clear';
+    return {text:text,tone:q.length?'active':'idle',totalScheduled:q.length,busiestCount:0};
+  }catch(e){console.warn('[queue] home signal error',e);return null;}
 }
 
-// v13.40 — Phase 8 slice 3c: auto-create cadence tasks (visible, idempotent, rollback-safe).
-//
-// Trigger: called by renderTasks once per page session for admin users (gated by `_cadenceAutoRanThisSession`).
-// Scope: ONLY the current ISO week's cadence days, from today onward (no past, no future weeks).
-// Visibility: every auto-created task carries autoCreated=true + reviewStatus='pending'. Calendar cells
-//             render a "🔍 review" prefix and the AUTO-ASSIGN card surfaces a count chip with
-//             "Mark all reviewed" / "Discard all" controls.
-// Rollback memory: D.cadenceAutoCreatedSlots is keyed by `${engineName}|${YYYY-MM-DD}`. Once a slot has
-//                  been auto-created (or operator-discarded), we never re-create it for the same iso —
-//                  so deleting an auto-task is honored across reloads.
-// Duplicate prevention:
-//   1. Slot memory in D.cadenceAutoCreatedSlots blocks re-creation.
-//   2. Existing non-terminal task at same (engine, isoDate) blocks creation.
-//   3. Engine at-or-over weeklyCapacity blocks creation.
-// Hard cap: 8 tasks per call (defensive — real ceiling is sum(weeklyCapacity) = 6).
-let _cadenceAutoRanThisSession=false;
-// ── Release cadence (CEO order 2026-11-30): per music business one Long and one Short a week, one Mix a month ──
-// The rules live in /cadence.js (window.MMMCadence). This only supplies what exists and adds the missing production tasks.
+// ── The music production queue (CEO orders 2026-11-30 and 2026-12-05) ──
+// MMMOS owns the production sequence: the server adds the missing Long, Short and Mix tasks (action srv_music_cadence; rules in
+// /cadence.js and lib/srvMusicCadence.mjs). Nothing is assigned, filled, reviewed, reset or discarded by hand. This page only
+// takes the new tasks in. Publishing dates and times are not planned here: the VA Agent chooses them in YouTube Studio.
 const _SRV_CADENCE_ENGINES=['SRV Farsi','SRV English'];
-const _srvMixMonths={}; // engine -> {'YYYY-MM':true} from the Mix upload ledgers, read once per session
-function _srvLoadMixMonths(){
-  if(_srvLoadMixMonths.started||typeof fetch!=='function'||typeof SUPABASE_URL==='undefined')return; _srvLoadMixMonths.started=true;
-  [['SRV Farsi','srv_farsi_mix_ledger'],['SRV English','srv_studio_v2_mix_ledger']].forEach(function(pair){
-    fetch(SUPABASE_URL+'/rest/v1/app_settings?key=eq.'+pair[1]+'&select=value',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Cache-Control':'no-cache'}})
-      .then(function(r){return r.ok?r.json():[];}).then(function(rows){
-        let l=null;try{l=rows&&rows[0]?JSON.parse(rows[0].value):null;}catch(_){l=null;}
-        const set={};((l&&l.entries)||[]).forEach(function(e){if(e&&e.status==='uploaded'){const m=String(e.monthKey||e.claimedAt||'').slice(0,7);if(m)set[m]=true;}});
-        _srvMixMonths[pair[0]]=set;
-      }).catch(function(){});
-  });
-}
 // Published production Longs of one business, oldest first, and whether a Short was already made from each.
 function _srvPublishedLongs(engine){
   const all=(D.packages||[]).filter(function(p){return p&&p.engine===engine;});
@@ -13714,244 +13446,50 @@ function _srvPublishedLongs(engine){
   }).sort(function(a,b){return String(a.generatedAt||'').localeCompare(String(b.generatedAt||''));})
     .map(function(p){return {pkgId:String(p.id),taskId:p.taskId||null,title:p.title||'',hasShort:!!used[String(p.id)]};});
 }
-function _srvCadenceInput(engine,now){
-  const farsi=engine==='SRV Farsi';
-  return {now:now||new Date(),
-    business:{name:engine,paused:_isEnginePaused(engine),shortsOn:farsi?true:(typeof SRV_STUDIO_LONG_ONLY!=='undefined'&&!SRV_STUDIO_LONG_ONLY),
-      mixOn:farsi?(typeof _srvfMixOn==='function'&&_srvfMixOn()):(typeof _srvStudioV2MixOn==='function'&&_srvStudioV2MixOn())},
-    tasks:D.tasks||[],publishedLongs:_srvPublishedLongs(engine),
-    mixedThisMonth:!!((_srvMixMonths[engine]||{})[window.MMMCadence.monthKey(now||new Date())]),
-    slots:D.cadenceAutoCreatedSlots||{}};
-}
 function _srvCadenceTask(engine,spec,id,now){
   const farsi=engine==='SRV Farsi', f=spec.format;
   const label=f==='long'?'Long':f==='short'?'Short':'Mix';
   const task={id:id,name:(farsi?'SRV Farsi — ':'SRV English — Female — Emotional · ')+label+' (auto)',engine:engine,mood:farsi?'':'Female — Emotional',platform:'YouTube',
     channel:'',contentType:label,contentFormat:f,cadenceFormat:f,cadencePeriod:spec.period,isLong:f==='long',status:'assigned',subStage:null,
-    day:now.toLocaleDateString('en-US',{weekday:'long'}),isoDate:window.MMMCadence.isoDay(now),autoAssigned:true,autoCreated:true,reviewStatus:'pending',
+    day:now.toLocaleDateString('en-US',{weekday:'long'}),isoDate:window.MMMCadence.isoDay(now),autoAssigned:true,autoCreated:true,
     assignmentReason:'[cadence] '+label+' for '+spec.period,createdAt:Date.now()};
   if(farsi&&f==='mix')task.isMix=true;
   if(!farsi&&f==='mix')task.srvMixTask=true;
   if(!farsi&&f==='short'){task.srvPromo=true;task.srvShortRequestedFrom=spec.source?(spec.source.taskId||spec.source.pkgId):null;}
   return task;
 }
-function autoCreateCadenceTasksForCurrentWeek(opts){
-  const none={created:0,skipped:0,reasons:{},tasks:[]};
-  if(currentUser?.id!=='admin'||!window.MMMCadence)return none;
-  if(!Array.isArray(D.tasks))D.tasks=[];
-  if(!D.cadenceAutoCreatedSlots||typeof D.cadenceAutoCreatedSlots!=='object')D.cadenceAutoCreatedSlots={};
-  _srvLoadMixMonths();
-  const now=(opts&&opts.now)||new Date(), created=[], reasons={};
-  let skipped=0;
-  _SRV_CADENCE_ENGINES.forEach(function(engine){
-    const r=window.MMMCadence.plan(_srvCadenceInput(engine,now));
-    Object.keys(r.skipped).forEach(function(f){skipped++;reasons[engine+' '+f]=r.skipped[f];});
-    r.create.forEach(function(spec){
-      const id=D.tasks.reduce(function(m,t){return Math.max(m,Number(t&&t.id)||0);},0)+1;
-      // a reused numeric id must not inherit an old lifecycle stage
-      if(D.srvLifecycleStages)delete D.srvLifecycleStages[String(id)];
-      if(D.srvFarsiLifecycleStages)delete D.srvFarsiLifecycleStages[String(id)];
-      const task=_srvCadenceTask(engine,spec,id,now);
-      D.tasks.push(task);D.cadenceAutoCreatedSlots[spec.slotKey]=Date.now();created.push(task);
-    });
+function _srvBusinessLabel(engine){return engine==='SRV Farsi'?'Silk Road Voices':'SRV Studio';}
+function _srvMonthText(m){return /^\d{4}-\d\d$/.test(String(m||''))?new Date(m+'-15T12:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';}
+function _srvQueueItemText(t){
+  const C=window.MMMCadence, f=C.formatOf(t), of=C.pairedLongId(t);
+  if(f==='mix')return ('Mix '+_srvMonthText(C.periodOf(t,'mix'))).trim();
+  if(f==='long')return 'Long';
+  return 'Short'+(of!=null&&/^\d+$/.test(String(of))?' of #'+of:'');
+}
+function _srvQueueState(t){
+  const C=window.MMMCadence;
+  if(C.formatOf(t)==='mix')return 'Mix builder';
+  const of=C.pairedLongId(t);
+  if(of!=null){const L=(D.tasks||[]).find(function(x){return x&&x.engine===t.engine&&String(x.id)===String(of);});if(L&&C.isOpen(L))return 'after its Long #'+of;}
+  let s='';try{s=t.engine==='SRV Farsi'?_srvFarsiGetStage(t.id):_srvEnglishGetStage(t.id);}catch(_){}
+  return s||'generate';
+}
+// The production queue of both music businesses, in the order it is worked.
+function renderMusicQueueCard(){
+  if(!window.MMMCadence)return '';
+  const q=window.MMMCadence.queue(D.tasks||[]);
+  let h='<div class="card" data-music-queue style="margin-bottom:12px;padding:16px">'+
+    '<div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:10px">PRODUCTION QUEUE — worked from the top down</div>';
+  if(!q.length)h+='<div style="font-size:12px;color:var(--dim)">The queue is clear. MMMOS adds the next tasks automatically.</div>';
+  q.forEach(function(t,i){
+    h+='<div data-queue-engine="'+escHTML(t.engine)+'" data-queue-task="'+escHTML(String(t.id))+'" style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">'+
+      '<span style="min-width:20px;font-size:11px;font-weight:800;color:'+(i===0?'var(--gold)':'var(--dim)')+'">'+(i+1)+'</span>'+
+      '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:700;color:var(--text)">'+escHTML(_srvBusinessLabel(t.engine)+' · '+_srvQueueItemText(t))+'</div>'+
+      '<div style="font-size:10px;color:var(--dim)">#'+escHTML(String(t.id))+' · '+escHTML(_srvQueueState(t))+'</div></div>'+
+      '<button type="button" onclick="openExec(\''+escHTML(String(t.id))+'\')" style="padding:6px 12px;background:'+(i===0?'var(--gold)':'rgba(201,168,76,0.10)')+';border:1px solid rgba(201,168,76,0.35);border-radius:8px;color:'+(i===0?'#000':'var(--gold)')+';font-weight:800;font-size:11px;cursor:pointer;font-family:\'Syne\',sans-serif">Open</button></div>';
   });
-  return {created:created.length,skipped:skipped,reasons:reasons,tasks:created};
-}
-function _pendingAutoCreatedTasks(){
-  if(!Array.isArray(D.tasks))return [];
-  return D.tasks.filter(t=>t && t.autoCreated===true && String(t.reviewStatus||'')==='pending');
-}
-function _currentWeekReservedSlotKeys(){
-  // Slot keys of the current week or month: 'Engine|format|2026-W49' / 'Engine|mix|2026-12'.
-  if(!D.cadenceAutoCreatedSlots||typeof D.cadenceAutoCreatedSlots!=='object'||!window.MMMCadence)return [];
-  const now=new Date(), w=window.MMMCadence.weekKey(now), m=window.MMMCadence.monthKey(now);
-  return Object.keys(D.cadenceAutoCreatedSlots).filter(function(k){const p=k.slice(k.lastIndexOf('|')+1);return p===w||p===m;});
-}
-async function resetCurrentWeekCadenceSlots(){
-  if(currentUser?.id!=='admin'){console.warn('[v13.40.1] reset-cadence admin-only');return;}
-  const keys=_currentWeekReservedSlotKeys();
-  if(keys.length===0){alert('No cadence slots reserved for this week — nothing to reset.');return;}
-  if(!confirm('Reset cadence memory for '+keys.length+' slot'+(keys.length===1?'':'s')+' this week?\n\nThis lets the cadence auto-creator re-fill any slot it skipped (e.g. one you discarded earlier). Existing tasks are NOT touched — only the slot reservations.')){return;}
-  if(!D.cadenceAutoCreatedSlots||typeof D.cadenceAutoCreatedSlots!=='object')D.cadenceAutoCreatedSlots={};
-  keys.forEach(k=>{delete D.cadenceAutoCreatedSlots[k];});
-  // Allow the auto-creator to run again in this session (it would otherwise have been blocked by _cadenceAutoRanThisSession)
-  _cadenceAutoRanThisSession=false;
-  // Re-run the sweep so the operator sees the result immediately
-  try{
-    const r=autoCreateCadenceTasksForCurrentWeek();
-    console.log('[v13.40.1] reset cleared',keys.length,'slot(s); sweep recreated',r.created,'task(s)');
-  }catch(e){console.warn('[v13.40.1] reset-then-sweep failed:',e&&e.message);}
-  try{if(typeof saveAppState==='function')await saveAppState();}catch(e){console.warn('[v13.40.1] reset save failed:',e&&e.message);}
-  const mc=document.getElementById('mainContent');
-  if(mc)mc.innerHTML=renderTasks();
-}
-async function markAllAutoCreatedReviewed(){
-  const pending=_pendingAutoCreatedTasks();
-  if(pending.length===0){alert('No auto-created tasks pending review.');return;}
-  pending.forEach(t=>{t.reviewStatus='acknowledged';t.reviewedAt=Date.now();});
-  try{if(typeof saveAppState==='function')await saveAppState();}catch(e){console.warn('[v13.40] mark-reviewed save failed:',e&&e.message);}
-  console.log('[v13.40] marked',pending.length,'auto-created task(s) as reviewed');
-  const mc=document.getElementById('mainContent');
-  if(mc)mc.innerHTML=renderTasks();
-}
-async function discardAllPendingAutoCreated(){
-  const pending=_pendingAutoCreatedTasks();
-  if(pending.length===0){alert('No auto-created tasks pending review.');return;}
-  if(!confirm('Discard '+pending.length+' auto-created task'+(pending.length===1?'':'s')+' that you haven\'t reviewed?\n\nThis removes them from the calendar. Their slots stay reserved so they won\'t auto-recreate this week.')){return;}
-  const pendingIds=new Set(pending.map(t=>t.id));
-  D.tasks=D.tasks.filter(t=>!pendingIds.has(t.id));
-  // Note: D.cadenceAutoCreatedSlots already has these slots marked from auto-create time,
-  // so we leave them — that's how rollback memory prevents re-creation.
-  try{if(typeof saveAppState==='function')await saveAppState();}catch(e){console.warn('[v13.40] discard save failed:',e&&e.message);}
-  console.log('[v13.40] discarded',pending.length,'pending auto-created task(s)');
-  const mc=document.getElementById('mainContent');
-  if(mc)mc.innerHTML=renderTasks();
-}
-
-async function autoAssignNextTask(){
-  if(currentUser?.id!=='admin'){console.warn('[v13.28] auto-assign admin-only');return;}
-  const engine=pickAutoAssignEngine();
-  if(!engine){alert('No engine available to auto-assign.');return;}
-  const cap=(typeof engine.weeklyCapacity==='number'&&engine.weeklyCapacity>0)?engine.weeklyCapacity:1;
-  const load=engineWeeklyLoad(engine.name);
-  // v13.38 — cadence-aware day pick
-  const dayPick=pickOpenDayForEngine(engine.name);
-  const day=(dayPick&&typeof dayPick==='object')?dayPick.day:dayPick;
-  const onCadence=!!(dayPick&&typeof dayPick==='object'&&dayPick.onCadence);
-  // v13.35 — stamp the precise ISO date so multi-week calendars can pin this task exactly once
-  const isoDate=(typeof _isoDateForDayName==='function')?_isoDateForDayName(day):null;
-  const mode=(Array.isArray(engine.modes)&&engine.modes.length)?engine.modes[0]:null;
-  if(!Array.isArray(D.tasks))D.tasks=[];
-  const nextId=D.tasks.reduce((m,t)=>Math.max(m,Number(t?.id)||0),0)+1;
-  // v13.38 — assignmentReason now stamps [cadence] vs [off-cadence]
-  const cadenceTag=onCadence?'[cadence]':'[off-cadence]';
-  const reason=cadenceTag+' Lowest load: '+engine.name+' '+load+'/'+cap+' · day picked: '+day+(isoDate?(' ('+isoDate+')'):'')+(onCadence?' (cadence day)':' (cadence days full, fell back to first open)');
-  const task={
-    id:nextId,
-    channel:_autoAssignChannelFor(engine),
-    name:engine.name+' — '+(mode||'Auto')+' · Short (auto)', // v13.69.32 — explicit Short label
-    platform:_autoAssignPlatformFor(engine),
-    day,
-    isoDate, // v13.35 — calendar-precise pin (YYYY-MM-DD); legacy tasks without this fall back to day-name matching
-    status:'assigned',
-    subStage:null,
-    engine:engine.name,
-    mood:mode||'',
-    contentType:_autoAssignContentTypeFor(engine),
-    autoAssigned:true,
-    assignmentReason:reason,
-  };
-  D.tasks.push(task);
-  try{
-    if(typeof saveAppState==='function')await saveAppState();
-    else if(typeof saveData==='function')saveData();
-  }catch(e){console.warn('[v13.28] auto-assign save failed:',e&&e.message);}
-  console.log('[v13.35] auto-assigned task',nextId,'→',engine.name,'·',day,(isoDate?('('+isoDate+')'):''),'·',mode);
-  // Re-render the Tasks tab to surface the new row immediately
-  const mc=document.getElementById('mainContent');
-  if(mc)mc.innerHTML=renderTasks();
-}
-// v13.37 — Phase 8 slice 2 (cont.): "Fill the week" batch auto-assign
-// Loops the same pick-engine + pick-day logic until either (a) maxToAdd is hit, (b) no engine has remaining
-// capacity (preview returns null), or (c) the next pick would be over capacity (preview.over === true).
-// Saves once + renders once at the end to avoid storage churn and screen flicker.
-// Hard safety cap of 20 iterations regardless of maxToAdd to prevent any infinite-loop bug.
-function _autoAssignRemainingCapacity(){
-  if(!Array.isArray(ENGINES_CONFIG))return 0;
-  let remaining=0;
-  ENGINES_CONFIG.forEach(e=>{
-    const cap=(typeof e.weeklyCapacity==='number'&&e.weeklyCapacity>0)?e.weeklyCapacity:1;
-    const load=engineWeeklyLoad(e.name);
-    remaining+=Math.max(0,cap-load);
-  });
-  return remaining;
-}
-async function autoAssignFillWeek(){
-  if(currentUser?.id!=='admin'){console.warn('[v13.37] fill-week admin-only');return;}
-  // Preflight: what would we add?
-  const remaining=_autoAssignRemainingCapacity();
-  if(remaining<=0){alert('All engines are at weekly capacity. Nothing to fill.');return;}
-  // Walk the picks WITHOUT mutating, to build a confirm summary
-  const previewLine=[];
-  const sandbox={extraByEngine:{}};
-  const _origLoad=engineWeeklyLoad;
-  // simulate by temporarily wrapping engineWeeklyLoad to add sandbox bumps
-  let preview=previewAutoAssignNext();
-  let simCount=0;
-  const HARD_CAP=20;
-  // Use real preview repeatedly — but since we're not adding tasks yet, the same engine
-  // would be picked every time. So we'll simulate by counting "what would happen" with a
-  // local virtual-load map.
-  const virtualLoad={};
-  ENGINES_CONFIG.forEach(e=>{virtualLoad[e.name]=engineWeeklyLoad(e.name);});
-  function pickVirtualEngine(){
-    // lowest virtual load that is < cap
-    let best=null,bestLoad=Infinity;
-    ENGINES_CONFIG.forEach(e=>{
-      const cap=(typeof e.weeklyCapacity==='number'&&e.weeklyCapacity>0)?e.weeklyCapacity:1;
-      const ld=virtualLoad[e.name]||0;
-      if(ld<cap && ld<bestLoad){best=e;bestLoad=ld;}
-    });
-    return best;
-  }
-  const plan=[];
-  while(plan.length<HARD_CAP){
-    const e=pickVirtualEngine();
-    if(!e)break;
-    virtualLoad[e.name]=(virtualLoad[e.name]||0)+1;
-    plan.push(e.name);
-  }
-  if(plan.length===0){alert('No engine has remaining capacity.');return;}
-  // Show summary + confirm
-  const tally={};
-  plan.forEach(n=>{tally[n]=(tally[n]||0)+1;});
-  const summary=Object.keys(tally).map(n=>n+' +'+tally[n]).join(', ');
-  if(!confirm('Fill the week with '+plan.length+' task'+(plan.length===1?'':'s')+'?\n\n'+summary+'\n\nEach task pins to the lowest-load engine + first open day in the week.')){
-    return;
-  }
-  // Execute: mutate D.tasks in-memory for the whole batch, save once at the end
-  if(!Array.isArray(D.tasks))D.tasks=[];
-  let added=0,addedIds=[];
-  for(let i=0;i<HARD_CAP;i++){
-    const engine=pickAutoAssignEngine();
-    if(!engine)break;
-    const cap=(typeof engine.weeklyCapacity==='number'&&engine.weeklyCapacity>0)?engine.weeklyCapacity:1;
-    const load=engineWeeklyLoad(engine.name);
-    if(load>=cap)break; // safety — pickAutoAssignEngine already excludes at-cap, but double-check
-    // v13.38 — cadence-aware day pick
-    const dayPick=pickOpenDayForEngine(engine.name);
-    const day=(dayPick&&typeof dayPick==='object')?dayPick.day:dayPick;
-    const onCadence=!!(dayPick&&typeof dayPick==='object'&&dayPick.onCadence);
-    const isoDate=(typeof _isoDateForDayName==='function')?_isoDateForDayName(day):null;
-    const mode=(Array.isArray(engine.modes)&&engine.modes.length)?engine.modes[0]:null;
-    const nextId=D.tasks.reduce((m,t)=>Math.max(m,Number(t?.id)||0),0)+1;
-    const reason='[fill-week]'+(onCadence?'[cadence]':'[off-cadence]')+' Lowest load: '+engine.name+' '+load+'/'+cap+' · day picked: '+day+(isoDate?(' ('+isoDate+')'):'')+(onCadence?' (cadence day)':' (cadence days full)');
-    D.tasks.push({
-      id:nextId,
-      channel:_autoAssignChannelFor(engine),
-      name:engine.name+' — '+(mode||'Auto')+' · Short (auto)', // v13.69.32
-      platform:_autoAssignPlatformFor(engine),
-      day,
-      isoDate,
-      status:'assigned',
-      subStage:null,
-      engine:engine.name,
-      mood:mode||'',
-      contentType:_autoAssignContentTypeFor(engine),
-      autoAssigned:true,
-      assignmentReason:reason,
-    });
-    added++;
-    addedIds.push(nextId);
-  }
-  if(added===0){alert('Nothing was added — no engine had open capacity.');return;}
-  try{
-    if(typeof saveAppState==='function')await saveAppState();
-    else if(typeof saveData==='function')saveData();
-  }catch(e){console.warn('[v13.37] fill-week save failed:',e&&e.message);}
-  console.log('[v13.37] fill-week added',added,'tasks · ids:',addedIds.join(','));
-  const mc=document.getElementById('mainContent');
-  if(mc)mc.innerHTML=renderTasks();
+  h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-top:10px">MMMOS adds each week\'s Long and Short for both businesses and one Mix a month. The VA Agent chooses publishing dates and times and schedules in YouTube Studio.</div></div>';
+  return h;
 }
 
 // v13.69.46 — Focused Tasks-tab cards. Each answers exactly one question per Mansoor's "one question per card" rule.
@@ -13964,11 +13502,12 @@ function renderCurrentTaskCard(){
   const ranked = tasks
     .filter(t => t && !TERMINAL.has(String(t.status||'').toLowerCase()))
     .sort((a,b) => (Number(a.priority)||5) - (Number(b.priority)||5));
-  const target = inProgress || ranked[0] || null;
+  const queued = window.MMMCadence ? (window.MMMCadence.queue(tasks)[0] || null) : null;
+  const target = inProgress || queued || ranked[0] || null;
   if(!target){
     return `<div class="card" style="margin-top:16px">
       <div class="card-title">Current Task</div>
-      <div style="font-size:12px;color:var(--dim);padding:8px 0">No active task. Use Auto-Assign above to pick the next one.</div>
+      <div style="font-size:12px;color:var(--dim);padding:8px 0">No active task. The production queue fills automatically.</div>
     </div>`;
   }
   const engine = target.engine || '—';
@@ -14055,7 +13594,7 @@ function renderOperatorProgressCard(){
 // Mode's task-driven Factory lifecycle (Generate→Review→Build→Approve→Publish). Fix: create a
 // real, persistent TEST task first via vaAddTestTask (correct isLong/contentFormat/contentType
 // field shape, tagged [manual-test], isoDate pinned to today, isolated from production
-// cadence/history/KPIs — engineWeeklyLoad and autoCreateCadenceTasksForCurrentWeek key off
+// cadence/history/KPIs — engineWeeklyLoad and the production queue key off
 // autoCreated/assignmentReason, not touched by this path), then open the Factory pre-attached to
 // that task's id so the generated package lands directly in the real lifecycle.
 // Silk Road Voices Quick Generate makes a [TEST] task and uses the same Generate step as production.
@@ -14098,7 +13637,7 @@ function renderDeveloperCard(){
     const badge=(typeof _engineStateBadgeHtml==='function')?_engineStateBadgeHtml(state):state;
     const inTest=state==='test';const isRun=state==='running';
     const testBtn=inTest?'':_stateBtn('🧪 Test',`_setEngineState('${e.name}','test');saveAppState();renderTab(currentTab)`,'rgba(139,92,246,0.10)','#a78bfa','rgba(139,92,246,0.35)');
-    const resumeBtn=isRun?'':_stateBtn('▶ Resume',`_setEngineState('${e.name}','running');_cadenceAutoRanThisSession=false;saveAppState();renderTab(currentTab)`,'rgba(34,197,94,0.10)','#22c55e','rgba(34,197,94,0.35)');
+    const resumeBtn=isRun?'':_stateBtn('▶ Resume',`_setEngineState('${e.name}','running');_srvMusicQueueStarted=false;saveAppState();renderTab(currentTab)`,'rgba(34,197,94,0.10)','#22c55e','rgba(34,197,94,0.35)');
     return`<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,0.05)"><div style="display:flex;align-items:center;gap:10px"><span style="font-size:20px">${e.icon}</span><div><div style="font-size:13px;font-weight:700;color:var(--text)">${escHTML(e.name)}</div><div style="margin-top:3px">${badge}</div></div></div><div style="display:flex;gap:6px">${testBtn}${resumeBtn}</div></div>`;
   }).join('');
   const genRows=(ENGINES_CONFIG||[]).map(e=>{
@@ -14106,6 +13645,17 @@ function renderDeveloperCard(){
     return`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">${mk('Long',true)}${mk('Short',false)}</div>`;
   }).join('');
   return`<div class="card" style="margin-top:20px;border:1px solid rgba(139,92,246,0.25)"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div class="card-title" style="margin-bottom:0">🧪 DEVELOPER OPTIONS</div><span style="font-size:9px;color:#a78bfa;font-weight:700;font-family:'JetBrains Mono',monospace;padding:2px 7px;border-radius:4px;background:rgba(139,92,246,0.10);border:1px solid rgba(139,92,246,0.25);letter-spacing:0.5px">ADMIN ONLY</span></div><div style="font-size:10px;color:var(--dim);margin-bottom:14px">Engine state control + quick-generate for pipeline testing. TEST = full pipeline, private YouTube, no cadence impact.</div>${stateRows}<div style="padding-top:14px;border-top:1px solid rgba(255,255,255,0.05);margin-top:4px"><div style="font-size:9px;color:#a78bfa;font-weight:700;letter-spacing:1px;margin-bottom:12px;font-family:'JetBrains Mono',monospace">QUICK GENERATE — ALL ENGINES</div>${genRows}<div style="font-size:10px;color:var(--dim);margin-top:4px">Auto-sets engine to TEST MODE before opening factory. Resume engine after testing.</div></div></div>`;
+}
+// Protected maintenance and recovery (admin only), closed by default: engine state, test tasks, and rebuilding missing queue tasks.
+function _srvMaintenanceHtml(){
+  return '<details data-maintenance style="margin-top:20px"><summary style="cursor:pointer;font-size:11px;font-weight:800;color:var(--dim);letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace">MAINTENANCE AND RECOVERY (protected)</summary>'+
+    '<button type="button" onclick="_srvRebuildQueue()" style="margin-top:10px;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:var(--dim);font-weight:700;font-size:11px;cursor:pointer;font-family:\'Syne\',sans-serif">Check the queue for missing tasks</button>'+
+    renderDeveloperCard()+'</details>';
+}
+async function _srvRebuildQueue(){
+  const r=await _srvEnsureMusicTasks();
+  alert(r.error?'The queue could not be checked: '+r.error:(r.created?r.created+' missing task(s) added.':'Nothing was missing.'));
+  if(typeof renderTab==='function')renderTab(typeof currentTab!=='undefined'?currentTab:'tasks');
 }
 function renderTasks(){
   // v13.50.2 — defensive sweep: remove orphan auto-created tasks on currently-paused engines.
@@ -14117,194 +13667,18 @@ function renderTasks(){
   // bypassing the renderTab VA guard. VA must always see pure operator mode — no renderCurrentTaskCard.
   if(currentUser&&currentUser.id==='va') return renderVAOperatorMode('tasks');
   const isAdmin=currentUser?.id==='admin';
-  // v13.40 — Phase 8 slice 3c: run the cadence auto-creator ONCE per page session for admin users.
-  // Idempotent — slot memory + capacity + existing-task checks prevent dupes. Safe to call multiple times.
-  if(isAdmin && !_cadenceAutoRanThisSession){
-    _cadenceAutoRanThisSession=true;
-    try{
-      const r=autoCreateCadenceTasksForCurrentWeek();
-      if(r.created>0){
-        console.log('[v13.40] slice 3c auto-created',r.created,'task(s) ·',
-          'reasons skipped:',JSON.stringify(r.reasons));
-        if(typeof saveAppState==='function')saveAppState();
-      }
-    }catch(e){console.warn('[v13.40] cadence auto-create failed (non-fatal):',e&&e.message);}
-  }
-  // v13.28 — admin-only auto-assign control + per-engine load chips (Phase 8 slice 1)
-  // v13.29 — Phase 8 slice 2a: preview hint inside the card + NEXT 7 DAYS peek card below
-  let autoAssignBar='';
-  if(isAdmin){
-    let chips='';
-    if(Array.isArray(ENGINES_CONFIG)){
-      chips=ENGINES_CONFIG.map(e=>{
-        const cap=(typeof e.weeklyCapacity==='number'&&e.weeklyCapacity>0)?e.weeklyCapacity:1;
-        const load=engineWeeklyLoad(e.name);
-        // v13.48 — slice 5.3: paused engines render with gray PAUSED chip; v13.69.64 — TEST shows purple TEST chip
-        const _eState=(typeof _getEngineState==='function')?_getEngineState(e.name):'running';
-        if(_eState==='test'){
-          return '<span title="'+e.name+': TEST MODE — tasks created but not counted as production." style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:rgba(168,139,250,0.12);border:1px solid rgba(168,139,250,0.35);font-size:10px;font-weight:700;color:#a78bfa;font-family:JetBrains Mono,monospace">🧪 '+e.name+' · TEST</span>';
-        }
-        const paused=(typeof _isEnginePaused==='function')?_isEnginePaused(e.name):false;
-        if(paused){
-          return '<span title="'+e.name+': PAUSED — skipped by auto-assign + cadence auto-create." style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:rgba(107,114,128,0.15);border:1px solid rgba(107,114,128,0.45);font-size:10px;font-weight:700;color:#9ca3af;font-family:JetBrains Mono,monospace;opacity:0.85">'+(e.icon||'')+' '+e.name+' · PAUSED</span>';
-        }
-        const over=load>=cap;
-        const col=over?'#ef4444':(load===0?'#6b7280':'#c9a84c');
-        return '<span title="'+e.name+': '+load+' active / '+cap+' weekly capacity" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:'+col+'18;border:1px solid '+col+'40;font-size:10px;font-weight:700;color:'+col+';font-family:JetBrains Mono,monospace">'+(e.icon||'')+' '+e.name+' '+load+'/'+cap+'</span>';
-      }).join('');
-    }
-    // v13.29 — compute what the next click would do, surface as a "Next:" hint line
-    // v13.38 — slice 3a: append (cadence) / (off-cadence) verdict so the operator sees rhythm decisions before clicking
-    const preview=previewAutoAssignNext();
-    let previewHint='';
-    if(preview){
-      const tone=preview.over?'#ef4444':'#c9a84c';
-      const modePart=preview.mode?(' · '+preview.mode):'';
-      const overWarn=preview.over?' <span style="color:#ef4444;font-weight:700">(over capacity '+preview.load+'/'+preview.cap+' — pick anyway)</span>':'';
-      // v13.38 — cadence verdict pill inline with the day. Only renders when the engine has cadenceDays declared.
-      const engineCfg=Array.isArray(ENGINES_CONFIG)?ENGINES_CONFIG.find(c=>c.name===preview.engine.name):null;
-      const hasCadence=engineCfg&&Array.isArray(engineCfg.cadenceDays)&&engineCfg.cadenceDays.length;
-      let cadenceVerdict='';
-      if(hasCadence){
-        if(preview.onCadence){
-          cadenceVerdict=' <span style="color:#a78bfa;font-weight:700" title="Day matches engine cadence">(cadence)</span>';
-        }else{
-          cadenceVerdict=' <span style="color:#f59e0b;font-weight:700" title="Cadence days full — fell back to first open day">(off-cadence)</span>';
-        }
-      }
-      previewHint='<div style="font-size:10px;color:var(--dim);margin-top:6px;font-family:JetBrains Mono,monospace">Next click → <span style="color:'+tone+';font-weight:700">'+(preview.engine.icon||'')+' '+preview.engine.name+'</span> · '+preview.day+cadenceVerdict+modePart+overWarn+'</div>';
-    }
-    // v13.40 — Phase 8 slice 3c: review-pending counter strip. Only renders when there are pending auto-created tasks.
-    let cadenceReviewStrip='';
-    const pendingForReview=(typeof _pendingAutoCreatedTasks==='function')?_pendingAutoCreatedTasks():[];
-    if(pendingForReview.length>0){
-      const n=pendingForReview.length;
-      cadenceReviewStrip=''
-        +'<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.30);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
-        +'<div style="font-size:11px;color:#fbbf24;font-family:JetBrains Mono,monospace;font-weight:700">🔍 '+n+' auto-created task'+(n===1?'':'s')+' pending review</div>'
-        +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
-        +'<button onclick="markAllAutoCreatedReviewed()" title="Acknowledge — keeps the task(s), removes the review badge" style="padding:5px 10px;background:rgba(34,197,94,0.10);border:1px solid rgba(34,197,94,0.35);border-radius:6px;color:#22c55e;font-weight:800;font-size:10px;cursor:pointer;font-family:JetBrains Mono,monospace">✓ Mark all reviewed</button>'
-        +'<button onclick="discardAllPendingAutoCreated()" title="Delete pending auto-created tasks. Their slots stay reserved this week so they won\'t reappear." style="padding:5px 10px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);border-radius:6px;color:#ef4444;font-weight:800;font-size:10px;cursor:pointer;font-family:JetBrains Mono,monospace">✗ Discard all</button>'
-        +'</div>'
-        +'</div>';
-    }
-    autoAssignBar=''
-      +'<div class="card" style="margin-bottom:16px;border:1px solid rgba(201,168,76,0.25)">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">'
-      +'<div style="flex:1;min-width:0">'
-      +'<div class="card-title" style="margin-bottom:2px">🤖 AUTO-ASSIGN</div>'
-      +'<div style="font-size:10px;color:var(--dim)">Picks the lowest-load engine + first open day this week. One click = one task. Delete if you don\'t want it.</div>'
-      +previewHint
-      +'</div>'
-      +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-      +'<button onclick="autoAssignNextTask()" style="padding:9px 16px;background:rgba(201,168,76,0.18);border:1px solid rgba(201,168,76,0.45);border-radius:8px;color:#c9a84c;font-weight:800;font-size:12px;cursor:pointer;font-family:Syne,sans-serif;white-space:nowrap">+ Auto-assign next task</button>'
-      // v13.37 — fill-the-week batch button. Confirms before running. Stops at engine cap (no over-stack).
-      +'<button onclick="autoAssignFillWeek()" title="Auto-assign one task per remaining engine slot this week" style="padding:9px 16px;background:rgba(201,168,76,0.06);border:1px solid rgba(201,168,76,0.30);border-radius:8px;color:#c9a84c;font-weight:800;font-size:12px;cursor:pointer;font-family:Syne,sans-serif;white-space:nowrap">⚡ Fill the week</button>'
-      +'</div>'
-      +'</div>'
-      +'<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">'+chips+(function(){
-        // v13.40.1 — slot inventory hint: tiny "↻ Reset cadence (N reserved)" only when N>0.
-        // Lets the operator undo a Discard-all, or re-trigger auto-create after deleting tasks.
-        try{
-          const reservedKeys=(typeof _currentWeekReservedSlotKeys==='function')?_currentWeekReservedSlotKeys():[];
-          if(!reservedKeys.length)return '';
-          return '<button onclick="resetCurrentWeekCadenceSlots()" title="Clear this week\'s cadence slot reservations so the auto-creator can refill them. Existing tasks are not affected." style="margin-left:6px;padding:3px 9px;border-radius:999px;background:rgba(168,139,250,0.10);border:1px solid rgba(168,139,250,0.32);color:#a78bfa;font-size:10px;font-weight:700;cursor:pointer;font-family:JetBrains Mono,monospace">↻ Reset cadence ('+reservedKeys.length+' reserved)</button>';
-        }catch(e){return '';}
-      })()+'</div>'
-      +cadenceReviewStrip
-      +'</div>';
-  }
-  // v13.29 — Phase 8 slice 2a: NEXT 7 DAYS peek card (admin-only). Shows what's pinned on each day based on existing `day` field.
-  // v13.36 — extended to NEXT 14 DAYS with a Week 1 / Week 2 toggle. ISO-pinned tasks (v13.35+) appear on exactly one date;
-  //         legacy day-only tasks show up on the matching weekday in both weeks (reads as a "recurring" hint).
-  let next7Bar='';
-  if(isAdmin){
-    const allDays=nextNDaysSchedule(14);
-    const totalActive14=allDays.reduce((n,d)=>n+d.tasks.length,0);
-    const week=(_tasksCalendarWeek===1)?1:0;
-    const visible=allDays.slice(week*7,week*7+7);
-    const visibleActive=visible.reduce((n,d)=>n+d.tasks.length,0);
-    const cells=visible.map(d=>{
-      const isEmpty=d.tasks.length===0;
-      const headerColor=d.isToday?'#c9a84c':'var(--dim)';
-      const countColor=isEmpty?'#6b7280':(d.tasks.length>=2?'#ef4444':'#c9a84c');
-      const taskList=d.tasks.map(t=>{
-        const eIcon=(ENGINES_CONFIG.find(e=>_engineNameMatches(t.engine,e.name))||{}).icon||'';
-        const nm=(t.name||t.title||'(untitled)').toString();
-        const trim=nm.length>30?nm.slice(0,28)+'…':nm;
-        const isoPin=t.isoDate?' · pinned '+t.isoDate:'';
-        // v13.40 — Phase 8 slice 3c: auto-created tasks pending review get a visible "🔍 review" prefix
-        const isPendingReview=t.autoCreated===true && String(t.reviewStatus||'')==='pending';
-        const reviewBadge=isPendingReview
-          ? '<span title="auto-created — review" style="display:inline-block;padding:0 4px;margin-right:3px;border-radius:4px;background:rgba(245,158,11,0.18);border:1px solid rgba(245,158,11,0.42);color:#fbbf24;font-size:8px;font-weight:800;letter-spacing:0.4px;font-family:JetBrains Mono,monospace">🔍 REVIEW</span>'
-          : '';
-        const titleHint=isPendingReview?' · AUTO-CREATED — REVIEW':'';
-        return '<div style="font-size:10px;line-height:1.4;color:var(--text);margin-top:3px" title="'+nm.replace(/"/g,'&quot;')+' · status: '+(t.status||'')+isoPin+titleHint+'">'+reviewBadge+eIcon+' '+trim+'</div>';
-      }).join('');
-      // v13.39 — Phase 8 slice 3b: cadence stripe per cell. Shows which engines treat this weekday as a cadence day.
-      const cadenceEngines=Array.isArray(ENGINES_CONFIG)
-        ? ENGINES_CONFIG.filter(e=>Array.isArray(e.cadenceDays) && e.cadenceDays.indexOf(d.dayName)>=0)
-        : [];
-      const cadenceStripe=cadenceEngines.length
-        ? '<div title="Rotation cadence — '+cadenceEngines.map(e=>e.name).join(', ')+' prefer'+(cadenceEngines.length===1?'s':'')+' '+d.dayName+'" style="display:inline-flex;align-items:center;gap:3px;margin:2px 0 5px 0;padding:1px 6px;border-radius:6px;background:rgba(139,92,246,0.10);border:1px solid rgba(139,92,246,0.28);font-size:10px;color:#a78bfa;font-family:JetBrains Mono,monospace;font-weight:700;letter-spacing:0.3px;line-height:1.3"><span style="opacity:0.7;font-size:9px">📅</span>'
-          + cadenceEngines.map(e=>'<span title="'+(e.name||'')+' cadence" style="font-size:11px">'+(e.icon||'•')+'</span>').join('')
-          + '</div>'
-        : '';
-      // v15.7.0 — Publish-day label: Fri=Long, Sat=Short#1, Sun=Short#2 (no production tasks scheduled here)
-      const _publishLabel=d.dayName==='Friday'
-        ? '<div style="display:inline-flex;align-items:center;gap:3px;margin:2px 0 5px 0;padding:2px 7px;border-radius:6px;background:rgba(201,168,76,0.10);border:1px solid rgba(201,168,76,0.32);font-size:9px;color:#c9a84c;font-family:JetBrains Mono,monospace;font-weight:700;letter-spacing:0.3px;line-height:1.3">📺 LONG PUBLISH @ 9AM</div>'
-        : d.dayName==='Saturday'
-        ? '<div style="display:inline-flex;align-items:center;gap:3px;margin:2px 0 5px 0;padding:2px 7px;border-radius:6px;background:rgba(201,168,76,0.10);border:1px solid rgba(201,168,76,0.32);font-size:9px;color:#c9a84c;font-family:JetBrains Mono,monospace;font-weight:700;letter-spacing:0.3px;line-height:1.3">📺 SHORT #1 PUBLISH @ 9AM</div>'
-        : d.dayName==='Sunday'
-        ? '<div style="display:inline-flex;align-items:center;gap:3px;margin:2px 0 5px 0;padding:2px 7px;border-radius:6px;background:rgba(201,168,76,0.10);border:1px solid rgba(201,168,76,0.32);font-size:9px;color:#c9a84c;font-family:JetBrains Mono,monospace;font-weight:700;letter-spacing:0.3px;line-height:1.3">📺 SHORT #2 PUBLISH @ 9AM</div>'
-        : '';
-      const _isPublishDay=d.dayName==='Friday'||d.dayName==='Saturday'||d.dayName==='Sunday';
-      return ''
-        +'<div style="background:'+(isEmpty&&_isPublishDay?'rgba(201,168,76,0.04)':'rgba(255,255,255,0.02)')+';border:1px solid '+(_isPublishDay?'rgba(201,168,76,0.18)':'rgba(255,255,255,0.06)')+';border-radius:8px;padding:8px;min-height:64px" title="'+d.iso+'">'
-        +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">'
-        +'<div style="font-size:9px;font-weight:800;color:'+headerColor+';font-family:JetBrains Mono,monospace">'+d.dayName.slice(0,3).toUpperCase()+(d.isToday?' · TODAY':'')+'</div>'
-        +'<div style="font-size:9px;color:var(--dim);font-family:JetBrains Mono,monospace">'+d.mShort+' '+d.dNum+'</div>'
-        +'</div>'
-        +cadenceStripe+_publishLabel
-        +(isEmpty
-          ?(_isPublishDay?'':'<div style="font-size:10px;color:'+countColor+';font-style:italic">— open</div>')
-          :'<div style="font-size:9px;color:'+countColor+';font-weight:700;font-family:JetBrains Mono,monospace">'+d.tasks.length+' active</div>'+taskList)
-        +'</div>';
-    }).join('');
-    // v13.36 — Week 1 / Week 2 toggle pills
-    const weekBtn=(idx,label,activeIdx)=>{
-      const isActive=(idx===activeIdx);
-      const bg=isActive?'#c9a84c':'rgba(255,255,255,0.04)';
-      const fg=isActive?'#0b0b0b':'var(--dim)';
-      const border=isActive?'#c9a84c':'rgba(255,255,255,0.08)';
-      return '<button type="button" onclick="_setTasksCalendarWeek('+idx+')" style="background:'+bg+';color:'+fg+';border:1px solid '+border+';border-radius:999px;padding:4px 10px;font-size:10px;font-weight:700;font-family:JetBrains Mono,monospace;letter-spacing:0.5px;cursor:pointer">'+label+'</button>';
-    };
-    const range=(week===0)?(allDays[0].mShort+' '+allDays[0].dNum+' – '+allDays[6].mShort+' '+allDays[6].dNum):(allDays[7].mShort+' '+allDays[7].dNum+' – '+allDays[13].mShort+' '+allDays[13].dNum);
-    next7Bar=''
-      +'<div class="card" style="margin-bottom:16px">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">'
-      +'<div class="card-title" style="margin-bottom:0">📅 NEXT 14 DAYS</div>'
-      +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-      +'<div style="font-size:10px;color:var(--dim);font-family:JetBrains Mono,monospace">'+totalActive14+' active over 14d</div>'
-      +'<div style="display:flex;gap:6px">'+weekBtn(0,'WEEK 1',week)+weekBtn(1,'WEEK 2',week)+'</div>'
-      +'</div>'
-      +'</div>'
-      +'<div style="font-size:10px;color:var(--dim);margin-bottom:10px">Showing <strong style="color:var(--text)">'+range+'</strong> · '+visibleActive+' active this week · ISO-pinned tasks (v13.35+) land on exact dates; legacy day-only tasks repeat on the matching weekday across both weeks.</div>'
-      +'<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">'+cells+'</div>'
-      +'</div>';
-  }
   // v13.69.46 — Tasks tab is now focused exclusively on "What do I work on next?".
   // Migrated to other tabs:
   //   - Operator Tasks   → Home (Side tasks card under Today's Action)
   //   - Production Pipeline → Engines (new "Pipeline" sub-tab — engine output state)
   //   - Approvals        → Home (expands inline under Approvals CTA)
   // New focused cards: Current Task + Operator Progress.
-  return autoAssignBar + next7Bar + renderVAOperatorMode('tasks') + `
+  return renderVAOperatorMode('tasks') + `
   <div style="margin-top:20px">
   ${renderCurrentTaskCard()}
   ${renderOperatorProgressCard()}
-  ${renderDeveloperCard()}
-  </div>`;
+  </div>
+  ${isAdmin?_srvMaintenanceHtml():''}`;
 }
 async function openExec(taskId){
   // v13.69.52 — coerce to string so numeric IDs from D.tasks match string IDs passed via onclick
@@ -14677,6 +14051,13 @@ function _srvStudioV2LoadMixFlag(){
 }
 _srvStudioV2LoadMixFlag();
 let _srv2MixModP=null;
+// The month of the open SRV Studio Mix task (oldest first), so a December Mix stays a December Mix whenever it is built.
+function _srvStudioMixMonth(){
+  const C=window.MMMCadence; if(!C)return null;
+  const m=C.queue(D.tasks||[]).filter(function(t){return t.engine==='SRV English'&&C.formatOf(t)==='mix';}).map(function(t){return C.periodOf(t,'mix');}).sort()[0];
+  return /^\d{4}-\d\d$/.test(String(m||''))?m:null;
+}
+function _srvMixStandardText(month){return month==='2026-12'?'First Mix: about 25–30 minutes where enough suitable songs exist (shorter rather than weak or new songs). The CEO listens and accepts it before it is scheduled.':'About six songs: four recent and two chosen earlier releases, as availability and musical fit allow. No fixed length.';}
 async function _srvEnglishV2MixOpen(){
   if(!_srvStudioV2MixOn()){alert('The Monthly Mix Builder is not switched on.');return false;}
   if(document.getElementById('srv2-mix-overlay'))return true;
@@ -14688,6 +14069,7 @@ async function _srvEnglishV2MixOpen(){
     op:async function(body){try{const r=await _publishAuthedFetch('/api/ops?action=srv_studio_v2_mix',body);return await r.json();}catch(e){return {ok:false,error:'network',message:String(e&&e.message||e)};}},
     supabaseUrl:SUPABASE_URL,supabaseKey:SUPABASE_KEY,avatars:_srvEnglishV2AvatarLibrary(),
     user:(typeof currentUser!=='undefined'&&currentUser&&currentUser.id)||null,
+    month:_srvStudioMixMonth(),
     close:function(){ov.remove();window.__srv2Mix=null;},
   });
   return true;
@@ -16047,14 +15429,12 @@ async function _srvEnglishV2Publish(pkgId,taskId){
       if(statusEl){const b=document.createElement('button');b.textContent='← Back to Review';b.style.cssText='display:block;margin:10px auto 0;padding:10px 20px;background:#8b5cf6;border:none;border-radius:8px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:\'Syne\',sans-serif';b.onclick=function(){_srvEnglishV2SetStage(taskId,'review');_srvEnglishV2Show(taskId);};statusEl.appendChild(b);}
       return;
     }
-    // D4 (F-2): TEST is decided BEFORE the shared publish-slot pool is touched. A TEST publish never
-    // reserves a slot (and gives back one this package may hold), so other businesses' schedules are
-    // unaffected; a live publish assigns its slot exactly as before through the unchanged _assignPublishSlot.
+    // CEO 2026-12-05: SRV Studio takes no publishing slot and sends YouTube no schedule; the VA Agent schedules in YouTube
+    // Studio. A slot this package may still hold is given back (D4: other businesses' slots are never touched).
     const taskTest=_srvEnglishV2IsTestPublish(taskId,pkg);
     const test=_getEngineState('SRV English')==='test'||taskTest;
     if(taskTest)pkg.isTest=true;
-    if(test)_srvEnglishV2ReleaseSlot(pkg);
-    else if(typeof _assignPublishSlot==='function')_assignPublishSlot(pkg);
+    _srvEnglishV2ReleaseSlot(pkg);
     const presentation=_srvEnglishV2Presentation(task,pkg);
     if(presentation==='clean'&&pkg.srvRender&&pkg.srvRender.standard!==SRV_STUDIO_STD){
       say('⚠ This video was built before the current SRV Studio presentation. Go back to Build and build it again (no new song is needed).','#ef4444');return;
@@ -16108,7 +15488,7 @@ async function _srvEnglishV2Publish(pkgId,taskId){
         say('Pilot upload refused — '+_srvEnglishV2PilotReason((up&&up.error)||('HTTP '+r.status))+((up&&up.detail)?' ('+up.detail+')':''),'#ef4444');return;
       }
     }else{
-      meta=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey,publishAt:pkg.publishAt||null,presentation});
+      meta=R.srv2YouTubeMetadata(kind,pkg,{test,moodKey,publishAt:null,presentation});
       say('Uploading '+kind.toUpperCase()+' to YouTube…');
       r=await _publishFetch('/api/ops?action=youtube_upload_video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({videoUrl,engine:'SRV English'},meta))});
       up=await r.json().catch(function(){return {};});
@@ -16119,10 +15499,8 @@ async function _srvEnglishV2Publish(pkgId,taskId){
     if(kind==='long')pkg._srvYtLongId=vid;else pkg._srvYtShortId=vid;
     if(pilot)pkg.srvPilot={youtubeVideoId:vid,uploadedAt:up.uploadedAt||new Date().toISOString(),channelId:up.channelId||null,entryId:up.entryId||null,title:meta.title,kind};
     if(production)pkg.srvProduction={youtubeVideoId:vid,uploadedAt:up.uploadedAt||new Date().toISOString(),channelId:up.channelId||null,entryId:up.entryId||null,title:meta.title,kind};
-    if(production){ // 030: playlist result (API-verified by the server) and the planned — not automatic — public release
+    if(production){ // 030: playlist result (API-verified by the server)
       pkg.srvPlaylist=up.playlist||null;
-      // 031: the server assigns the slot in the ledger (no duplicates); the local plan is only a fallback for display.
-      pkg.srvSchedulePlan=taskTest?null:up.plannedRelease?Object.assign({},up.plannedRelease,{label:_srvEnglishV2PlanLabel(up.plannedRelease),source:'server'}):_srvEnglishV2SchedulePlan(kind,Date.now(),_srvEnglishV2TakenSlots(kind,pkg.id),kind==='short'?_srvEnglishV2LongReleaseMs(pkg):null);
     }
     if(va)pkg.srvVa={youtubeVideoId:vid,uploadedAt:up.uploadedAt||new Date().toISOString(),channelId:up.channelId||null,entryId:up.entryId||null,title:meta.title,kind};
     let thumb=null;
@@ -16213,76 +15591,20 @@ async function _srvEnglishV2PublishRoute(task,kind,pkg){
 // ── SRV-STUDIO-V2-030: playlists, planned release schedule, Related-video and end-screen VA steps ──
 // Verified on the SRV Studio channel (UC0nzWQX6AaUqlF5FozNpWPg) — same IDs as lib/srvStudioV2Playlists.mjs (a test enforces it).
 const SRV2_PLAYLISTS={long:{id:'PLXCBPiF9p6SA',title:'SRV Studio, the full Collection'},short:{id:'PLATi-bbiaU30',title:'SRV Studio Full Short Collection'}};
-// SRV-STUDIO-V2-031 — weekly release slots (America/New_York): Long Friday 7:00 AM, Short Saturday 7:00 AM
-// (24 hours after the Long it promotes; CEO order 2026-12-04, was Sunday 6:00 PM). Same rules as lib/srvStudioV2Schedule.mjs (a test checks both agree; the server
-// assigns the authoritative slot at upload). Uploads stay PRIVATE with no publishAt — the VA makes the video public in
-// YouTube Studio at the planned time; nothing is ever made public automatically.
-const SRV2_SCHEDULE={tz:'America/New_York',status:'approved',long:{weekday:5,hour:7,minute:0},short:{weekday:6,hour:7,minute:0},minLeadMinutes:60};
-const SRV2_WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-function _srv2TzParts(ms,tz){
-  const o={};
-  new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short',timeZoneName:'short'})
-    .formatToParts(new Date(ms)).forEach(function(p){o[p.type]=p.value;});
-  return {y:+o.year,mo:+o.month,d:+o.day,h:(+o.hour)%24,mi:+o.minute,wd:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday),tzName:o.timeZoneName};
-}
-// UTC instant of a wall-clock time in tz (DST-correct: the offset is re-read at the candidate instant).
-function _srv2ZonedToUtc(y,mo,d,h,mi,tz){
-  const want=Date.UTC(y,mo-1,d,h,mi);let t=want;
-  for(let i=0;i<4;i++){const p=_srv2TzParts(t,tz);const diff=Date.UTC(p.y,p.mo-1,p.d,p.h,p.mi)-want;if(!diff)break;t-=diff;}
-  return t;
-}
-// Next free slot for this format at least minLeadMinutes after fromMs; taken = UTC ISO strings already planned by
-// other SRV Studio packages of the same format (one release per slot). SRV Studio data only — the shared publishing
-// slot pool (D._publishSlots) used by other businesses is never read or written here.
-function _srvEnglishV2SchedulePlan(kind,fromMs,taken,afterMs){
-  const S=SRV2_SCHEDULE,slot=S[kind];if(!slot)return null;
-  const tk=new Set(taken||[]);const hasAfter=afterMs!=null&&isFinite(afterMs);
-  const earliest=Math.max(fromMs+S.minLeadMinutes*60000,hasAfter?afterMs+60000:-Infinity);
-  const p=_srv2TzParts(Math.max(fromMs,hasAfter?afterMs:fromMs),S.tz);
-  for(let add=0;add<140;add++){
-    const day=new Date(Date.UTC(p.y,p.mo-1,p.d+add));
-    if(day.getUTCDay()!==slot.weekday)continue;
-    const utc=_srv2ZonedToUtc(day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),slot.hour,slot.minute,S.tz);
-    if(utc<earliest)continue;
-    const iso=new Date(utc).toISOString();if(tk.has(iso))continue;
-    const lp=_srv2TzParts(utc,S.tz);
-    const h12=((lp.h+11)%12)+1, ap=lp.h<12?'AM':'PM';
-    const md=new Date(Date.UTC(lp.y,lp.mo-1,lp.d)).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
-    return {kind,tz:S.tz,tzName:lp.tzName,utcIso:iso,localDate:lp.y+'-'+String(lp.mo).padStart(2,'0')+'-'+String(lp.d).padStart(2,'0'),localTime:String(lp.h).padStart(2,'0')+':'+String(lp.mi).padStart(2,'0'),
-      weekday:SRV2_WEEKDAYS[lp.wd],label:SRV2_WEEKDAYS[lp.wd].slice(0,3)+' '+md+' · '+h12+':'+String(lp.mi).padStart(2,'0')+' '+ap+' '+lp.tzName,status:S.status,mode:'manual-public',plannedAt:new Date(fromMs).toISOString()};
-  }
-  return null;
-}
-// A plan object from the server (lib/srvStudioV2Schedule.mjs) gets the same display label as a local plan.
-function _srvEnglishV2PlanLabel(plan){
-  if(!plan||!plan.utcIso)return '';
-  if(plan.label)return plan.label;
-  const lp=_srv2TzParts(Date.parse(plan.utcIso),plan.tz||SRV2_SCHEDULE.tz);const h12=((lp.h+11)%12)+1,ap=lp.h<12?'AM':'PM';
-  const md=new Date(Date.UTC(lp.y,lp.mo-1,lp.d)).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
-  return SRV2_WEEKDAYS[lp.wd].slice(0,3)+' '+md+' · '+h12+':'+String(lp.mi).padStart(2,'0')+' '+ap+' '+lp.tzName;
-}
-// The planned release of the Long a promotional Short promotes (the Short goes the day after it).
-function _srvEnglishV2LongReleaseMs(pkg){
-  const so=pkg&&pkg.srvShortOf;if(!so)return null;
-  const L=_srvEnglishV2LongOfShort(so);
-  return L&&L.srvSchedulePlan&&L.srvSchedulePlan.utcIso?Date.parse(L.srvSchedulePlan.utcIso):null;
-}
-function _srvEnglishV2TakenSlots(kind,exceptPkgId){
-  return (D.packages||[]).filter(function(p){return p&&p.engine==='SRV English'&&String(p.id)!==String(exceptPkgId)&&p.srvSchedulePlan&&p.srvSchedulePlan.kind===kind;}).map(function(p){return p.srvSchedulePlan.utcIso;});
-}
+// CEO 2026-12-05: MMMOS plans no publishing day or time. The VA Agent chooses them from benchmark research and schedules the
+// private upload in YouTube Studio; YouTube publishes it.
 function _srv2Row(k,v,c){return `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.04)"><span style="color:var(--dim)">${k}</span><span style="color:${c||'var(--text)'};text-align:right">${v}</span></div>`;}
 // Approve: what the release will look like (before anything is uploaded).
 function _srvEnglishV2PlanPreviewHtml(task,pkg,kind){
-  const pl=SRV2_PLAYLISTS[kind];const plan=pkg&&pkg.srvSchedulePlan||_srvEnglishV2SchedulePlan(kind,Date.now(),_srvEnglishV2TakenSlots(kind,pkg&&pkg.id),kind==='short'?_srvEnglishV2LongReleaseMs(pkg):null);
+  const pl=SRV2_PLAYLISTS[kind];
   const so=pkg&&pkg.srvShortOf;
-  return `<div style="margin-top:12px"><div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin:0 0 6px;font-family:'JetBrains Mono',monospace">RELEASE PLAN (PREVIEW)</div>`+
+  return `<div style="margin-top:12px"><div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin:0 0 6px;font-family:'JetBrains Mono',monospace">RELEASE (PREVIEW)</div>`+
     _srv2Row('Format',kind==='long'?'Long · 1920×1080':'Short · 1080×1920')+
     _srv2Row('Playlist',pl?escHTML(pl.title)+' · '+pl.id:'—')+
-    _srv2Row('Planned public release',plan?escHTML(_srvEnglishV2PlanLabel(plan)):'—')+
-    _srv2Row('Date / time / timezone',plan?escHTML(plan.localDate+' '+plan.localTime+' '+plan.tz):'—')+
-    (_srvEnglishIsTestTask(task)?_srv2Row('Test task','no playlist · no release slot · stays private'):'')+
+    _srv2Row('Publishing',kind==='short'?'VA Agent schedules it 24 h after its Long':'VA Agent chooses the date and time')+
+    (_srvEnglishIsTestTask(task)?_srv2Row('Test task','no playlist · stays private'):'')+
     (kind==='short'?_srv2Row('Related Long',so?escHTML((so.longTitle||'')+(so.longYoutubeVideoId?' · '+so.longYoutubeVideoId:' · not uploaded yet')):'—'):_srv2Row('End screen','VA step after upload → playlist "'+escHTML(SRV2_PLAYLISTS.long.title)+'"'))+
-    `<div style="margin-top:6px;color:var(--dim);font-family:inherit;line-height:1.5">The upload stays <b>PRIVATE</b>. At the planned time (schedule: Long Friday 7:00 AM, Short the next day, Saturday 7:00 AM Eastern) the VA makes it public in YouTube Studio — automatic public release is not switched on.</div></div>`;
+    `<div style="margin-top:6px;color:var(--dim);font-family:inherit;line-height:1.5">The upload stays <b>PRIVATE</b>. The VA Agent then schedules it in YouTube Studio and YouTube publishes it.</div></div>`;
 }
 // Done: the publishing checklist for an SRV Studio production upload.
 function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){
@@ -16294,7 +15616,6 @@ function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){
   const ver=pkg.srvPublish&&pkg.srvPublish.verification;
   const verText=ver&&ver.checked?(ver.ok?'✓ title, description, tags, category, audience, AI disclosure and privacy match YouTube':'⚠ check in YouTube Studio — '+[].concat(ver.failed&&ver.failed.length?['different: '+ver.failed.join(', ')]:[],ver.unreported&&ver.unreported.length?['not reported by YouTube: '+ver.unreported.join(', ')]:[]).join('; ')):'⚠ not verified — check title, description, tags, audience, AI disclosure and privacy in YouTube Studio';
   const plText=pr&&pr.status==='skipped'?'not added — test video':plOk?'✓ in "'+escHTML(pr.playlistTitle||pl.title)+'" (verified via YouTube API)':pr?'⚠ not added — '+escHTML(_srvEnglishV2PlaylistReason(pr.error)):'not checked yet';
-  const plan=pkg.srvSchedulePlan;
   const btn=function(label,on,col){return `<button onclick="${on}" style="padding:6px 10px;background:transparent;border:1px solid ${col||'rgba(201,168,76,0.45)'};border-radius:7px;color:${col||'#c9a84c'};font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif">${label}</button>`;};
   const link=function(label,href){return `<a href="${escHTML(href)}" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid rgba(239,68,68,0.35);border-radius:7px;color:#ef4444;font-size:11px;font-weight:700;text-decoration:none">${label}</a>`;};
   let step='';
@@ -16317,23 +15638,22 @@ function _srvEnglishV2PublishChecklistHtml(task,pkg,taskId){
     <div style="font-size:9px;font-weight:800;color:#c9a84c;letter-spacing:1.5px;margin-bottom:8px">PUBLISHING CHECKLIST · ${kind.toUpperCase()}</div>
     ${_srv2Row('Settings on YouTube',escHTML(verText),ver&&ver.ok?'#22c55e':'#fbbf24')}
     ${_srv2Row('Playlist',plText,plOk?'#22c55e':pr?'#fbbf24':null)}
-    ${_srv2Row('Planned public release',plan?escHTML(_srvEnglishV2PlanLabel(plan))+' ('+escHTML(plan.status||'approved')+')':'—')}
-    ${_srvEnglishV2PublicStepHtml(pkg,T,P,vid,plan,sync,va)}
+    ${_srvEnglishV2PublicStepHtml(pkg,T,P,vid,sync,va)}
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${btn('↻ Check now',`_srvEnglishV2PlaylistSync('${T}','${P}')`)}${!plOk?link('Add to playlist in YouTube Studio','https://studio.youtube.com/video/'+vid+'/edit'):''}</div>
     <div id="srv2checkst_${P}" style="margin-top:6px;color:var(--dim)">${sync&&sync.at?'Last checked '+escHTML(String(sync.at).slice(0,16).replace('T',' '))+' UTC':''}</div>
     ${step}
   </div>`;
 }
-// 031: the manual public release — instruction at the planned time, YouTube's current visibility (read-only API check
-// from "Check now"), and the VA's confirmation. The app never changes visibility itself.
-function _srvEnglishV2PublicStepHtml(pkg,T,P,vid,plan,sync,va){
+// Publishing: scheduled by the VA Agent in YouTube Studio. YouTube's current visibility is shown after "Check now"; no one has
+// to watch for the publication itself.
+function _srvEnglishV2PublicStepHtml(pkg,T,P,vid,sync,va){
   const vis=sync&&sync.visibility;const done=va&&va.madePublic&&va.madePublic.doneAt;
-  const now=vis&&vis.privacyStatus?('YouTube reports: '+vis.privacyStatus.toUpperCase()+' (checked '+String(vis.at||sync.at||'').slice(0,16).replace('T',' ')+' UTC)'):'PRIVATE at upload — press “Check now” to read YouTube';
+  const now=vis&&vis.privacyStatus?('YouTube reports: '+vis.privacyStatus.toUpperCase()+' (checked '+String(vis.at||sync.at||'').slice(0,16).replace('T',' ')+' UTC)'):'PRIVATE at upload';
   const col=vis&&vis.privacyStatus==='public'?'#22c55e':null;
-  return `<div style="margin-top:8px"><div style="font-weight:700;color:var(--text);margin-bottom:4px">Public release (VA step — done by hand in YouTube Studio)</div>
-    <div style="color:var(--dim);line-height:1.5;margin-bottom:6px">At <b>${plan?escHTML(_srvEnglishV2PlanLabel(plan)):'the planned time'}</b> open the video in YouTube Studio → <b>Visibility</b> → <b>Public</b> → Save. Do not use YouTube's own scheduling.</div>
-    ${_srv2Row('Visibility',escHTML(now),col)}${_srv2Row('Status',done?'✓ VA confirmed public '+escHTML(String(done).slice(0,16).replace('T',' '))+' UTC':'to do at the planned time',done?'#22c55e':'#fbbf24')}
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"><a href="https://studio.youtube.com/video/${escHTML(vid)}/edit" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid rgba(239,68,68,0.35);border-radius:7px;color:#ef4444;font-size:11px;font-weight:700;text-decoration:none">Open in YouTube Studio</a>${done?'':`<button onclick="_srvEnglishV2MarkVaStep('${T}','${P}','madePublic')" style="padding:6px 10px;background:transparent;border:1px solid rgba(34,197,94,0.45);border-radius:7px;color:#22c55e;font-size:11px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif">✓ I made it public</button>`}</div></div>`;
+  return `<div style="margin-top:8px"><div style="font-weight:700;color:var(--text);margin-bottom:4px">Publishing (VA Agent, in YouTube Studio)</div>
+    <div style="color:var(--dim);line-height:1.5;margin-bottom:6px">Choose the date and time, then <b>Visibility</b> → <b>Schedule</b> → Save, and confirm Studio shows it as Scheduled. YouTube publishes it.</div>
+    ${_srv2Row('Visibility',escHTML(now),col)}${done?_srv2Row('Record','✓ confirmed public '+escHTML(String(done).slice(0,16).replace('T',' '))+' UTC','#22c55e'):''}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"><a href="https://studio.youtube.com/video/${escHTML(vid)}/edit" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid rgba(239,68,68,0.35);border-radius:7px;color:#ef4444;font-size:11px;font-weight:700;text-decoration:none">Open in YouTube Studio</a></div></div>`;
 }
 function _srvEnglishV2PlaylistReason(code){
   const m={insufficient_scope:'SRV Studio\'s YouTube connection does not have the playlist permission yet (one-time CEO reconnect of SRV Studio) — add it to the playlist in YouTube Studio for now',
@@ -16351,8 +15671,7 @@ async function _srvEnglishV2PlaylistSync(taskId,pkgId){
   try{const r=await _publishAuthedFetch('/api/ops?action=srv_studio_v2_playlist_sync',{pkgId:pkg.id});j=await r.json().catch(function(){return null;});}catch(e){j={ok:false,error:String(e&&e.message||e)};}
   if(!j||j.ok!==true){if(st)st.textContent='⚠ Check failed — '+((j&&j.error)||'no answer');return false;}
   pkg.srvPlaylist=j.playlist;pkg.srvPlaylistSync={at:new Date().toISOString(),related:j.related||null,endScreen:j.endScreen||null,visibility:j.visibility||null};
-  if(j.plannedRelease&&j.plannedRelease.utcIso&&!(pkg.srvSchedulePlan&&pkg.srvSchedulePlan.source==='server'))pkg.srvSchedulePlan=Object.assign({},j.plannedRelease,{label:_srvEnglishV2PlanLabel(j.plannedRelease),source:'server'});
-  await _srvEnglishV2Persist(pkg,['srvPlaylist','srvPlaylistSync','srvSchedulePlan']);
+  await _srvEnglishV2Persist(pkg,['srvPlaylist','srvPlaylistSync']);
   _srvEnglishV2Show(taskId);
   return true;
 }
@@ -16375,7 +15694,7 @@ function _srvEnglishV2PilotReason(code){
     upload_failed:'the upload to YouTube failed',bad_title:'the title is not valid for YouTube',missing_ai_disclosure:'the description is missing the AI disclosure',video_not_from_this_package:'the video file does not belong to this package',
     production_short_not_enabled:'Short uploads are not switched on for SRV Studio production',short_task_not_promotional:'this Short is not a promotional extract of a Long',short_without_source_long:'this Short has no source Long',
     short_source_long_invalid:'the source Long is not valid for this Short',short_source_long_not_srv_studio:'the source Long is not an SRV Studio Long',short_source_long_not_built:'the source Long has no built video',
-    short_title_differs_from_long:'the Short\'s title is not the Long\'s song title',short_duration_out_of_range:'the Short section is not 25–35 seconds',short_render_duration_out_of_range:'the rendered Short is not 25–35 seconds',
+    short_title_differs_from_long:'the Short\'s title is not the Long\'s song title',short_duration_out_of_range:'the Short section is outside 15–180 seconds',short_render_duration_out_of_range:'the rendered Short is not 25–35 seconds',
     short_not_vertical:'the rendered Short is not 1080×1920',bad_kind:'the video format is not recognised'};
   return m[code]||code;
 }
@@ -16554,6 +15873,7 @@ function _srvEnglishV2RetireShorts(){
   let n=0;
   (D.tasks||[]).forEach(function(t){
     if(!_srvEnglishIsTask(t)||_srvEnglishV2TaskIsLong(t)||t.srvPromo===true)return; // 029: promotional Shorts are production
+    if(t.srvMixTask||t.contentFormat==='mix')return; // the monthly Mix task is production
     if(['done','cancelled','canceled','discarded','archived','complete','completed'].includes(String(t.status||'').toLowerCase()))return;
     const pkg=_srvEnglishPkgForTask(t);
     if(pkg&&(pkg.srvPublish||pkg.srvPilot||pkg.srvVa||pkg._srvYtShortId||pkg._srvYtLongId||pkg.youtubeVideoId))return;
@@ -16573,7 +15893,7 @@ function _srvEnglishV2SetFormat(){
   return false;
 }
 // ── SRV-STUDIO-V2-029: Generate-stage format — LONG (a new song) or SHORT (a promotional extract of an existing Long) ──
-const SRV2_SHORT_MIN_SEC=25, SRV2_SHORT_MAX_SEC=35, SRV2_SHORT_DEFAULT_SEC=30;
+const SRV2_SHORT_MIN_SEC=15, SRV2_SHORT_MAX_SEC=180, SRV2_SHORT_DEFAULT_SEC=30; // CEO 2026-12-05: the complete chorus or hook sets the length
 // The format may be chosen only while nothing has been produced for the task (Generate stage, no package, task live).
 function _srvEnglishV2CanChooseFormat(task){
   if(!task||task.srvRetired||task.cancelledAt)return false;
@@ -16623,17 +15943,17 @@ function _srvEnglishV2ChooseFormat(taskId,fmt){
   _srvEnglishV2Show(String(short.id));
   return true;
 }
-// The open, not-yet-started separate Short task, or a new one. A Short task never takes a Long's weekly slot (see the cadence checks).
+// The Short task of this Long, or a new one tied to it (one Short per Long). A Short task never takes a Long's weekly slot (see the cadence checks).
 function _srvEnglishV2ShortTaskFor(longTask){
-  const open=(D.tasks||[]).find(function(t){return _srvEnglishIsTask(t)&&t.srvPromo===true&&t.srvShortRequestedFrom!=null&&!_srvEnglishV2TaskIsLong(t)&&_srvEnglishV2CanChooseFormat(t);});
+  const open=_srvShortTaskOf('SRV English',longTask);
   if(open)return open;
   const id=(D.tasks||[]).reduce(function(m,t){return Math.max(m,Number(t&&t.id)||0);},0)+1;
   const now=new Date(),two=function(n){return String(n).padStart(2,'0');};
   const t={id:id,engine:'SRV English',channel:longTask.channel||'SRV English',platform:longTask.platform||'YouTube',
     name:'SRV English — '+(longTask.mood||'Female — Emotional')+' · Short',mood:longTask.mood||'Female — Emotional',status:'assigned',
-    contentType:'Short',contentFormat:'short',isLong:false,srvPromo:true,srvShortRequestedFrom:longTask.id,
+    contentType:'Short',contentFormat:'short',isLong:false,srvPromo:true,srvShortRequestedFrom:longTask.id,cadenceShortOfTask:longTask.id,
     day:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][now.getDay()],isoDate:now.getFullYear()+'-'+two(now.getMonth()+1)+'-'+two(now.getDate()),
-    createdAt:Date.now(),reviewStatus:'pending',assignmentReason:'[va-short] a separate promotional Short; the Long task is unchanged'};
+    createdAt:Date.now(),assignmentReason:'[va-short] a separate promotional Short; the Long task is unchanged'};
   if(_srvEnglishIsTestTask(longTask))t.isTest=true; // a Short asked for from a test task stays a test
   D.tasks.push(t);
   _srvEnglishEnsureIdentity();
@@ -16692,6 +16012,7 @@ function _srvEnglishV2PromoSources(task){
     return {pkg:p,yt,audioUrl,audioSource:p._srvAudioUrl?'long-mp3':'long-video-audio',songSec};
   }).sort(function(a,b){return (b.yt?1:0)-(a.yt?1:0)||String(b.pkg.generatedAt||'').localeCompare(String(a.pkg.generatedAt||''));});
 }
+function _srvEnglishV2TaskSources(task){return _srvOnlyPairedSources(task,_srvEnglishV2PromoSources(task));}
 const _srvEnglishV2PromoSel={};
 function _srvEnglishV2FmtSec(x){x=Math.max(0,Math.round(Number(x)||0));return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
 function _srvEnglishV2FormatSelectorHtml(task,taskId){
@@ -16699,29 +16020,29 @@ function _srvEnglishV2FormatSelectorHtml(task,taskId){
   const isLong=_srvEnglishV2TaskIsLong(task);
   const btn=function(fmt,label,sub,on){return `<button onclick="_srvEnglishV2ChooseFormat('${escHTML(taskId)}','${fmt}')" aria-pressed="${on}" style="flex:1;padding:10px;border-radius:9px;cursor:pointer;font-family:'Syne',sans-serif;text-align:left;background:${on?'rgba(201,168,76,0.16)':'transparent'};border:1px solid ${on?'rgba(201,168,76,0.6)':'rgba(255,255,255,0.12)'};color:${on?'#c9a84c':'var(--dim)'}"><div style="font-size:12px;font-weight:800">${label}</div><div style="font-size:10px;margin-top:2px;opacity:.85">${sub}</div></button>`;};
   return `<div style="margin-bottom:12px"><div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">FORMAT</div>
-    <div id="srv2fmtsel_${escHTML(taskId)}" style="display:flex;gap:8px">${btn('long','LONG','New song · 1920×1080',isLong)}${btn('short','SHORT','25–35 s from a published Long · its own task',!isLong)}</div>${_srvEnglishV2ShortBlocked[taskId]?'<div id="srv2short_blocked_'+escHTML(taskId)+'" style="margin-top:8px;font-size:11px;color:#fca5a5;line-height:1.5">⚠ '+(_srvEnglishV2ShortBlocked[taskId].why==='off'?'Shorts are not switched on yet in the SRV Studio production configuration. Nothing was created.':'No Short was created: a Short can only be cut from a published SRV Studio Long, and none is available.')+'</div>':''}</div>`;
+    <div id="srv2fmtsel_${escHTML(taskId)}" style="display:flex;gap:8px">${btn('long','LONG','New song · 1920×1080',isLong)}${btn('short','SHORT','Chorus or hook from its Long · own task',!isLong)}</div>${_srvEnglishV2ShortBlocked[taskId]?'<div id="srv2short_blocked_'+escHTML(taskId)+'" style="margin-top:8px;font-size:11px;color:#fca5a5;line-height:1.5">⚠ '+(_srvEnglishV2ShortBlocked[taskId].why==='off'?'Shorts are not switched on yet in the SRV Studio production configuration. Nothing was created.':'No Short was created: a Short can only be cut from a published SRV Studio Long, and none is available.')+'</div>':''}</div>`;
 }
 let _srvEnglishV2ShortCfgChecked=false;
 function _srvEnglishV2PromoGenerateHtml(task,taskId){
   _srvEnglishV2EnsureLongSources(taskId);
   if(SRV_STUDIO_LONG_ONLY&&!_srvEnglishV2ShortCfgChecked){_srvEnglishV2ShortCfgChecked=true;_srvEnglishV2ProductionConfig().then(function(){if(!SRV_STUDIO_LONG_ONLY)_srvEnglishV2Show(taskId);});}
-  const src=_srvEnglishV2PromoSources(task);
+  const src=_srvEnglishV2TaskSources(task);
   const sel=_srvEnglishV2PromoSel[taskId]||(_srvEnglishV2PromoSel[taskId]={});
   if(!src.some(function(x){return String(x.pkg.id)===String(sel.longPkgId);}))sel.longPkgId=src[0]?String(src[0].pkg.id):null;
   const cur=src.find(function(x){return String(x.pkg.id)===String(sel.longPkgId);})||null;
-  const dur=Math.min(SRV2_SHORT_MAX_SEC,Math.max(SRV2_SHORT_MIN_SEC,Math.round(Number(sel.durationSec)||SRV2_SHORT_DEFAULT_SEC)));sel.durationSec=dur;
-  const maxStart=cur&&cur.songSec?Math.max(0,Math.floor(cur.songSec-dur)):0;
+  const dur=Math.min(SRV2_SHORT_MAX_SEC,Math.max(SRV2_SHORT_MIN_SEC,_srvTenth(Number(sel.durationSec)||SRV2_SHORT_DEFAULT_SEC)));sel.durationSec=dur;
+  const maxStart=cur&&cur.songSec?Math.max(0,Math.floor((cur.songSec-dur)*10)/10):0;
   if(sel.startSec==null||!isFinite(sel.startSec))sel.startSec=cur&&cur.songSec?Math.min(maxStart,Math.round(cur.songSec*0.35)):0;
-  sel.startSec=Math.max(0,Math.min(maxStart,Math.round(sel.startSec)));
+  sel.startSec=Math.max(0,Math.min(maxStart,_srvTenth(sel.startSec)));
   const T=escHTML(taskId);
   const opts=src.map(function(x){const p=x.pkg;const t=p.srvTaskUid?_srvEnglishTaskByUid(p.srvTaskUid):null;return `<option value="${escHTML(String(p.id))}" ${String(p.id)===String(sel.longPkgId)?'selected':''}>${escHTML(p.title)} · task #${escHTML(String((t&&t.id)||p.taskId||'?'))}${x.songSec?' · '+_srvEnglishV2FmtSec(x.songSec):''}${x.yt?' · on YouTube':' · built, not uploaded'}</option>`;}).join('');
-  const body=!src.length?`<div style="font-size:12px;color:#f59e0b;line-height:1.6">${_srvEnglishLongLoading&&!_srvEnglishLongLoadedAt?'Checking the built SRV Studio Longs…':(_srvEnglishLongFailed&&!_srvEnglishLongLoadedAt?'The list of built SRV Studio Longs could not be loaded just now — reload the page and try again. (This is a loading problem, not proof that no Long exists.)':'No built SRV Studio Long was found'+(_srvEnglishLongLoadedAt?' (checked just now)':'')+'. A Short is cut from an existing Long — build a Long first, or switch this task back to LONG.')}</div>`:`
+  const body=!src.length?`<div style="font-size:12px;color:#f59e0b;line-height:1.6">${_srvPairedWaitText(task)?escHTML(_srvPairedWaitText(task))+' ':''}${_srvEnglishLongLoading&&!_srvEnglishLongLoadedAt?'Checking the built SRV Studio Longs…':(_srvEnglishLongFailed&&!_srvEnglishLongLoadedAt?'The list of built SRV Studio Longs could not be loaded just now — reload the page and try again. (This is a loading problem, not proof that no Long exists.)':'No built SRV Studio Long was found'+(_srvEnglishLongLoadedAt?' (checked just now)':'')+'. A Short is cut from an existing Long — build a Long first, or switch this task back to LONG.')}</div>`:`
         <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">1 · LONG SONG (SRV STUDIO ONLY)</div>
         <select id="srv2promo_long_${T}" onchange="_srvEnglishV2PromoSet('${T}','longPkgId',this.value)" style="width:100%;padding:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(201,168,76,0.30);border-radius:8px;color:var(--text);font-size:12px;margin-bottom:12px">${opts}</select>
-        <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">2 · SECTION (${SRV2_SHORT_MIN_SEC}–${SRV2_SHORT_MAX_SEC} S)</div>
+        <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">2 · SECTION (THE COMPLETE CHORUS OR HOOK · ${SRV2_SHORT_MIN_SEC}–${SRV2_SHORT_MAX_SEC} S)</div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-          <label style="font-size:11px;color:var(--dim)">Start <input id="srv2promo_start_${T}" type="number" min="0" max="${maxStart}" step="1" value="${sel.startSec}" onchange="_srvEnglishV2PromoSet('${T}','startSec',this.value)" style="width:80px;padding:6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.15);border-radius:6px;color:var(--text)"> s</label>
-          <label style="font-size:11px;color:var(--dim)">Length <input id="srv2promo_dur_${T}" type="number" min="${SRV2_SHORT_MIN_SEC}" max="${SRV2_SHORT_MAX_SEC}" step="1" value="${dur}" onchange="_srvEnglishV2PromoSet('${T}','durationSec',this.value)" style="width:64px;padding:6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.15);border-radius:6px;color:var(--text)"> s</label>
+          <label style="font-size:11px;color:var(--dim)">Start <input id="srv2promo_start_${T}" type="number" min="0" max="${maxStart}" step="0.1" value="${sel.startSec}" onchange="_srvEnglishV2PromoSet('${T}','startSec',this.value)" style="width:80px;padding:6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.15);border-radius:6px;color:var(--text)"> s</label>
+          <label style="font-size:11px;color:var(--dim)">Length <input id="srv2promo_dur_${T}" type="number" min="${SRV2_SHORT_MIN_SEC}" max="${SRV2_SHORT_MAX_SEC}" step="0.1" value="${dur}" onchange="_srvEnglishV2PromoSet('${T}','durationSec',this.value)" style="width:64px;padding:6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.15);border-radius:6px;color:var(--text)"> s</label>
           <span id="srv2promo_range_${T}" style="font-size:11px;color:var(--text);font-family:'JetBrains Mono',monospace">${_srvEnglishV2FmtSec(sel.startSec)} – ${_srvEnglishV2FmtSec(sel.startSec+dur)}${cur&&cur.songSec?' of '+_srvEnglishV2FmtSec(cur.songSec):''}</span>
         </div>
         ${cur?`<input type="range" min="0" max="${maxStart}" step="1" value="${sel.startSec}" oninput="_srvEnglishV2PromoSet('${T}','startSec',this.value,true)" onchange="_srvEnglishV2PromoSet('${T}','startSec',this.value)" style="width:100%;margin-bottom:8px">
@@ -16733,7 +16054,7 @@ function _srvEnglishV2PromoGenerateHtml(task,taskId){
   return `
       <div style="padding:14px;background:rgba(201,168,76,0.05);border:1px solid rgba(201,168,76,0.2);border-radius:10px">
         <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:6px">SRV Studio — Female Emotional Deep House — Short</div>
-        <div style="font-size:11px;color:var(--dim);margin-bottom:14px">A promotional Short: a ${SRV2_SHORT_MIN_SEC}–${SRV2_SHORT_MAX_SEC}-second vertical extract of an existing SRV Studio Long.</div>
+        <div style="font-size:11px;color:var(--dim);margin-bottom:14px">A promotional Short: a vertical extract of its SRV Studio Long holding the complete chorus or principal hook, with a natural start and end (${SRV2_SHORT_MIN_SEC}–${SRV2_SHORT_MAX_SEC} s).</div>
         ${_srvEnglishV2FormatSelectorHtml(task,taskId)}
         ${body}
       </div>`;
@@ -16769,10 +16090,10 @@ async function _srvEnglishV2CreatePromoShort(taskId){
   if(!task||!_srvEnglishV2IsPromoTask(task)){say('⚠ This task is not a SRV Studio Short.','#ef4444');return false;}
   if(_srvEnglishV2PkgForTask(task)){say('⚠ This Short already has its package.','#ef4444');return false;}
   const sel=_srvEnglishV2PromoSel[taskId]||{};
-  const src=_srvEnglishV2PromoSources(task).find(function(x){return String(x.pkg.id)===String(sel.longPkgId);});
+  const src=_srvEnglishV2TaskSources(task).find(function(x){return String(x.pkg.id)===String(sel.longPkgId);});
   if(!src){say('⚠ Choose a SRV Studio Long first.','#ef4444');return false;}
   const L=src.pkg;
-  const dur=Math.round(Number(sel.durationSec));const start=Math.round(Number(sel.startSec));
+  const dur=_srvTenth(sel.durationSec);const start=_srvTenth(sel.startSec);
   if(!(dur>=SRV2_SHORT_MIN_SEC&&dur<=SRV2_SHORT_MAX_SEC)){say('⚠ The Short must be '+SRV2_SHORT_MIN_SEC+'–'+SRV2_SHORT_MAX_SEC+' seconds.','#ef4444');return false;}
   if(!(start>=0)||(src.songSec&&start+dur>src.songSec+0.01)){say('⚠ That section runs past the end of the song.','#ef4444');return false;}
   const uid=_srvEnglishTaskUid(task);
@@ -17021,7 +16342,7 @@ function _srvStudioMixTaskHtml(task){
   return '<div class="card" style="margin-top:4px"><div class="card-title" style="color:var(--text)">🎵 SRV Studio · Monthly Mix</div>'+
     (window.MMMTasks?window.MMMTasks.taskCard(task):'')+
     (done?'<div style="font-size:12px;color:#22c55e">This Mix task is closed.</div>':
-    '<div style="font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Mix a month, made from published songs. Build and upload it privately in the Mix builder, then close this task.</div>'+
+    '<div style="font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Mix a month, made from published songs. Build and upload it privately in the Mix builder, then close this task.<br>'+escHTML(_srvMixStandardText(window.MMMCadence?window.MMMCadence.periodOf(task,'mix'):''))+'</div>'+
     '<button type="button" onclick="_srvEnglishV2MixOpen()" style="width:100%;padding:13px;background:rgba(99,179,237,0.12);border:1px solid rgba(99,179,237,0.40);border-radius:10px;color:#63b3ed;font-weight:800;font-size:13px;cursor:pointer">Open the Monthly Mix Builder</button>'+
     '<button type="button" onclick="_srvStudioMixTaskDone(\''+tid+'\')" style="width:100%;margin-top:8px;padding:10px;background:transparent;border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:var(--dim);font-size:11px;cursor:pointer">The Mix is uploaded — close this task</button>')+'</div>';
 }
@@ -18988,11 +18309,30 @@ function _srvfFormatBarHtml(task){
     return '<button type="button" data-srvf-format="'+f[0]+'" onclick="_srvFarsiOpenFormat(\''+tid+'\',\''+f[0]+'\')" style="flex:1;padding:9px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;border:1px solid '+(on?'#c9a84c':'rgba(255,255,255,0.12)')+';background:'+(on?'rgba(201,168,76,0.18)':'transparent')+';color:'+(on?'#c9a84c':'var(--dim)')+'">'+f[1]+'</button>';
   }).join('')+'</div><div style="font-size:10px;color:var(--dim);margin-bottom:12px">Female artist · Persian Deep House · Persian</div>';
 }
+// The Long packages a tied Short may be cut from (null = the task is not tied to a Long).
+function _srvPairedLongPkgIds(task){
+  if(!task||!window.MMMCadence)return null;
+  if(task.cadenceShortSource)return [String(task.cadenceShortSource)];
+  const of=window.MMMCadence.pairedLongId(task); if(of==null)return null;
+  const L=(D.tasks||[]).find(function(x){return x&&x.engine===task.engine&&String(x.id)===String(of);});
+  if(!L)return [String(of)];
+  const extra=(task.engine==='SRV English'&&typeof _srvEnglishLongCache!=='undefined')?_srvEnglishLongCache:[];
+  return (D.packages||[]).concat(extra).filter(function(p){return p&&p.engine===task.engine&&(p.srvTaskUid?p.srvTaskUid===L.srvUid:String(p.taskId)===String(L.id));}).map(function(p){return String(p.id);});
+}
+function _srvOnlyPairedSources(task,list){const ids=_srvPairedLongPkgIds(task);return ids?list.filter(function(x){return ids.indexOf(String(x.pkg.id))>=0;}):list;}
+function _srvPairedWaitText(task){const of=window.MMMCadence?window.MMMCadence.pairedLongId(task):null;return of!=null&&/^\d+$/.test(String(of))?'This Short belongs to Long #'+of+'. It can be cut as soon as that Long is uploaded.':'';}
+// The Short task already made for a Long (never a second one).
+function _srvShortTaskOf(engine,longTask){
+  const C=window.MMMCadence; if(!C||!longTask)return null;
+  const pk=(D.packages||[]).filter(function(p){return p&&p.engine===engine&&(p.srvTaskUid?p.srvTaskUid===longTask.srvUid:String(p.taskId)===String(longTask.id));}).map(function(p){return String(p.id);});
+  return (D.tasks||[]).find(function(t){return t&&t.engine===engine&&C.formatOf(t)==='short'&&!C.isCancelled(t)&&(String(C.pairedLongId(t))===String(longTask.id)||pk.indexOf(String(t.cadenceShortSource||''))>=0);})||null;
+}
 function _srvFarsiOpenFormat(taskId,format){
   const task=_srvFarsiTaskById(taskId); if(!task||task.engine!=='SRV Farsi')return;
   if(window.MMMCadence.formatOf(task)===format)return;
   const test=_srvFarsiIsTestTask(task);
-  const open=(D.tasks||[]).find(function(t){return t&&t.engine==='SRV Farsi'&&window.MMMCadence.formatOf(t)===format&&window.MMMCadence.isOpen(t)&&_srvFarsiIsTestTask(t)===test;});
+  const fromLong=format==='short'&&!test&&window.MMMCadence.formatOf(task)==='long';
+  const open=fromLong?_srvShortTaskOf('SRV Farsi',task):(D.tasks||[]).find(function(t){return t&&t.engine==='SRV Farsi'&&window.MMMCadence.formatOf(t)===format&&window.MMMCadence.isOpen(t)&&_srvFarsiIsTestTask(t)===test;});
   if(open){openExec(String(open.id));return;}
   if(format==='short'&&!test&&!_srvPublishedLongs('SRV Farsi').length){alert('A Short is cut from a published Long. There is none yet.');return;}
   if(format==='mix'&&!(typeof _srvfMixOn==='function'&&_srvfMixOn())){alert('The Mix builder is not switched on.');return;}
@@ -19003,6 +18343,7 @@ function _srvFarsiOpenFormat(taskId,format){
   const t=_srvCadenceTask('SRV Farsi',{format:format,period:format==='mix'?window.MMMCadence.monthKey(now):window.MMMCadence.weekKey(now)},id,now);
   t.autoCreated=false; t.assignmentReason='[requested] from task '+task.id;
   if(test){t.isTest=true;t.name=t.name+' [TEST]';}
+  if(fromLong)t.cadenceShortOfTask=task.id;
   D.tasks.push(t); saveData(); openExec(String(id));
 }
 
@@ -19251,21 +18592,12 @@ function _srvfBuildHtml(task,pkg,taskId){
 // ── Approve ──
 const SRV_FARSI_SHORTS_PLAYLIST='Silk Road Voices |Shorts';
 const SRV_FARSI_LONG_PLAYLIST='Silk Road Voices | Persian Deep House';
-function _srvfPlannedRelease(isLong,from){
-  const rule=window.SRVF.SRVF_RELEASE_DAYS[isLong?'long':'short'];
-  const d=new Date(from||Date.now()); const [h,m]=rule.time.split(':').map(Number);
-  d.setHours(h,m,0,0);
-  let add=(rule.weekday-d.getDay()+7)%7; if(add===0&&d.getTime()<=(from||Date.now()))add=7;
-  d.setDate(d.getDate()+add);
-  return d;
-}
 function _srvfPublishFactsHtml(pkg,isLong){
   const meta=_srvFarsiPublishMeta(pkg,isLong);
-  const planned=_srvfPlannedRelease(isLong);
   const row=function(k,v){return '<div style="display:flex;gap:8px;padding:2px 0"><span style="color:var(--dim);min-width:92px">'+k+'</span><span dir="auto" style="color:var(--text)">'+escHTML(v)+'</span></div>';};
   return '<div data-srvf-publish-facts style="margin:10px 0;padding:10px 12px;border:1px solid rgba(201,168,76,0.25);border-radius:10px;font-size:11px;line-height:1.5">'+
     row('Title',meta.title)+row('Playlist',isLong?SRV_FARSI_LONG_PLAYLIST:SRV_FARSI_SHORTS_PLAYLIST)+row('Category','Music')+row('Audience','Not made for kids')+row('AI use','Altered or synthetic content: yes')+
-    row('Visibility','Private — nothing is made public or scheduled')+row('Planned day',planned.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})+' '+window.SRVF.SRVF_RELEASE_DAYS[isLong?'long':'short'].time+' (manual release)')+
+    row('Visibility','Private at upload')+row('Publishing',isLong?'The VA Agent chooses the date and time and schedules it in YouTube Studio':'The VA Agent schedules it in YouTube Studio 24 h after its Long')+
     '<details style="margin-top:6px"><summary style="cursor:pointer;color:var(--dim)">Description and tags</summary><pre dir="auto" style="white-space:pre-wrap;font:11px/1.6 inherit">'+escHTML(meta.description)+'</pre><div dir="auto" style="color:var(--dim)">'+escHTML(meta.tags.join(' · '))+'</div></details></div>';
 }
 function _srvfApproveHtml(task,pkg,taskId){
@@ -19339,8 +18671,7 @@ async function _srvFarsiPublish(pkgId,taskId){
     if(isLong){pkg._srvYtLongId=vid;}else{pkg._srvYtShortId=vid;}
     pkg.youtubeVideoId=vid; pkg.youtubePlaylists=Array.isArray(d.playlists)?d.playlists:[];
     pkg.srvPublish={kind:isLong?'long':'short',at:new Date().toISOString(),test:test,videoId:vid,channelId:d.channelId||null,title:meta.title,description:meta.description,tags:meta.tags,
-      privacy:d.privacyStatus||'private',playlists:pkg.youtubePlaylists,verification:d.verification||{checked:false,error:'not_reported'},thumbnailSet:false,vaTasks:vaTasks||[],vaTasksRead:vaTasks!==null,
-      plannedRelease:test?null:_srvfPlannedRelease(isLong).toISOString()};
+      privacy:d.privacyStatus||'private',playlists:pkg.youtubePlaylists,verification:d.verification||{checked:false,error:'not_reported'},thumbnailSet:false,vaTasks:vaTasks||[],vaTasksRead:vaTasks!==null};
     await savePackageToSupabase(pkg); if(typeof saveAppState==='function')saveAppState(); // the video id is recorded before anything else can fail
     say('Setting the thumbnail…');
     const th=await _srvFarsiSetYouTubeThumbnail(pkg,vid);
@@ -19366,8 +18697,7 @@ function _srvfDoneHtml(task,pkg){
     const v=p.verification||{};
     h+='<div data-srvf-verification style="margin-top:8px;font-size:11px;line-height:1.7;color:'+(v.checked&&v.ok?'#22c55e':'#f59e0b')+'">'+
       (v.checked?(v.ok?'✓ YouTube reports the settings that were sent.':'! Check in Studio: '+escHTML((v.failed||[]).concat(v.unreported||[]).join(', '))):'! The settings could not be read back — check them in Studio.')+
-      '<br>'+(p.thumbnailSet?'✓ Thumbnail set':'! Thumbnail not set — set it in Studio')+
-      (p.plannedRelease?'<br><span style="color:var(--dim)">Planned public release: '+escHTML(new Date(p.plannedRelease).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+' — made public by hand, when authorized</span>':'')+'</div>';
+      '<br>'+(p.thumbnailSet?'✓ Thumbnail set':'! Thumbnail not set — set it in Studio')+'</div>';
   }
   return h+_srvFarsiPlaylistResultHtml(pkg)+'</div>';
 }
@@ -19592,15 +18922,15 @@ function _srvFarsiCopyExcludeStyles(pkgId,btnEl){
 
 // ── SRV Farsi Short = promotional extract of a PUBLISHED SRV Farsi Long (order: SHORT-FROM-LONG + PLAYLISTS +
 // SCHEDULING). Same business workflow as SRV Studio's promotional Short, implemented independently for SRV Farsi:
-// pick a published Long, pick a 25–35 s section, preview it, create the Short. Nothing new is generated and no MP3 is
+// pick a published Long, pick the section holding the complete chorus or hook, preview it, create the Short. Nothing new is generated and no MP3 is
 // uploaded: the Short reuses the Long's song (title, lyrics, artist, mood) and cuts its audio from the Long's video.
-const SRV_FARSI_SHORT_MIN_SEC=25, SRV_FARSI_SHORT_MAX_SEC=35, SRV_FARSI_SHORT_DEFAULT_SEC=30;
+const SRV_FARSI_SHORT_MIN_SEC=15, SRV_FARSI_SHORT_MAX_SEC=180, SRV_FARSI_SHORT_DEFAULT_SEC=30; // CEO 2026-12-05: the complete chorus or hook sets the length
 // A Short's source must be a real full-length Long: its STORED media must be at least this long (real SRV Farsi Longs
 // are ~3–4 minutes; ~34 s "Longs" were workflow tests). Measured from the media, never taken from the task label.
 const SRV_FARSI_SHORT_SOURCE_MIN_SEC=120;
 // Build label shown in the Short panel. A tab that loaded the app before a new preview/production build keeps running
 // the old code until it is reloaded; Create checks the deployed page first and refuses to run from an outdated tab.
-const SRV_FARSI_UI_BUILD='srvf-2026-12-04-a';
+const SRV_FARSI_UI_BUILD='srvf-2026-12-05-a';
 async function _srvFarsiPageIsCurrent(){
   try{ const r=await fetch(location.pathname||'/',{cache:'no-store'}); if(!r.ok)return null; const t=await r.text();
     return t.indexOf("const SRV_FARSI_UI_BUILD='"+SRV_FARSI_UI_BUILD+"'")>=0; }catch(_){ return null; } // null = could not check (do not block)
@@ -19622,7 +18952,8 @@ function _srvFarsiLongArtist(p,lt){
   const a=String((p&&p.artist)||'').toLowerCase(); if(/^(female|male|duet)$/.test(a))return a;
   return lt?_srvFarsiAvatarArtist(lt):'';
 }
-function _srvFarsiShortSources(task){
+function _srvFarsiShortSources(task){ return _srvOnlyPairedSources(task,_srvFarsiAllShortSources(task)); }
+function _srvFarsiAllShortSources(task){
   const forTest=_srvFarsiIsTestTask(task);
   return (D.packages||[]).filter(function(p){
     if(!p||p.engine!=='SRV Farsi'||_srvFarsiIsShortFromLong(p))return false;
@@ -19640,12 +18971,13 @@ function _srvFarsiShortSources(task){
     return {pkg:p,task:lt,yt:_srvFarsiPkgYtId(p),songSec:_srvFarsiLongDuration(p),isTest:!!p.isTest};
   }).sort(function(a,b){return String(b.pkg.generatedAt||'').localeCompare(String(a.pkg.generatedAt||''));});
 }
-// Section maths shared by the UI and Create: length clamped to 25–35 s, start kept inside the song.
+// Section maths shared by the UI and Create: length within the Short limits (to 0.1 s), start kept inside the song.
+function _srvTenth(x){return Math.round(Number(x)*10)/10;}
 function _srvFarsiShortClamp(sel,songSec){
-  const dur=Math.min(SRV_FARSI_SHORT_MAX_SEC,Math.max(SRV_FARSI_SHORT_MIN_SEC,Math.round(Number(sel.durationSec)||SRV_FARSI_SHORT_DEFAULT_SEC)));
-  const maxStart=songSec?Math.max(0,Math.floor(songSec-dur)):0;
+  const dur=Math.min(SRV_FARSI_SHORT_MAX_SEC,Math.max(SRV_FARSI_SHORT_MIN_SEC,_srvTenth(Number(sel.durationSec)||SRV_FARSI_SHORT_DEFAULT_SEC)));
+  const maxStart=songSec?Math.max(0,Math.floor((songSec-dur)*10)/10):0;
   // never the intro by default: with no suggestion yet the fallback is ~35% into the song, never 0:00
-  let start=(sel.startSec==null||!isFinite(sel.startSec))?(songSec?Math.min(maxStart,Math.round(songSec*0.35)):null):Math.round(sel.startSec);
+  let start=(sel.startSec==null||!isFinite(sel.startSec))?(songSec?Math.min(maxStart,Math.round(songSec*0.35)):null):_srvTenth(sel.startSec);
   if(start==null)return {startSec:null,durationSec:dur,maxStart:maxStart};
   start=Math.max(0,Math.min(maxStart,start));
   return {startSec:start,durationSec:dur,maxStart:maxStart};
@@ -19763,6 +19095,7 @@ function _srvFarsiNoSourceHtml(task,taskId,checking){
     const short=all.filter(function(x){return x.songSec&&x.songSec<SRV_FARSI_SHORT_SOURCE_MIN_SEC;}).length;
     return box(`${all.length} published Long${all.length>1?'s':''} found, but none is full-length (at least ${Math.round(SRV_FARSI_SHORT_SOURCE_MIN_SEC/60)} minutes): ${short} too short.`);
   }
+  if(_srvPairedWaitText(task))return box(escHTML(_srvPairedWaitText(task)));
   return box(`No published full-length Long with the female voice yet. A Short is cut from a Long that is already on YouTube; no new song is made for a Short.`);
 }
 function _srvFarsiShortFromLongHtml(task,taskId){
@@ -19794,12 +19127,12 @@ function _srvFarsiShortFromLongHtml(task,taskId){
         <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">1 · PUBLISHED LONG (SRV FARSI ONLY)</div>
         <select id="srvf-short-long-${T}" onchange="_srvFarsiShortSet('${T}','longPkgId',this.value)" style="width:100%;padding:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(201,168,76,0.30);border-radius:8px;color:var(--text);font-size:12px;margin-bottom:${_srvFarsiIsTestTask(task)&&cur&&!cur.isTest?'6':'12'}px">${opts}</select>
         ${_srvFarsiIsTestTask(task)&&cur&&!cur.isTest?`<div data-srvf-readonly-src style="font-size:10px;color:#a78bfa;margin-bottom:12px">🔒 Using published Long as source only — original Long will not be changed. This Short stays [TEST]: private, unscheduled, outside the weekly plan.</div>`:''}
-        <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">2 · SECTION (${SRV_FARSI_SHORT_MIN_SEC}–${SRV_FARSI_SHORT_MAX_SEC} S)</div>
+        <div style="font-size:9px;font-weight:800;color:var(--dim);letter-spacing:1.5px;margin-bottom:6px;font-family:'JetBrains Mono',monospace">2 · SECTION (THE COMPLETE CHORUS OR HOOK · ${SRV_FARSI_SHORT_MIN_SEC}–${SRV_FARSI_SHORT_MAX_SEC} S)</div>
         <div data-srvf-hook style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;line-height:1.5;margin-bottom:4px;color:#c9a84c">${_hookBusy?'<span style="color:var(--dim)">🔎 Finding the singing in this Long… (you can already set the section yourself)</span>':hook&&hook.status==='done'?'<span>🎯 '+(hook.confident?'Suggested Hook Section (vocal)':'Suggested vocal section')+': <strong>'+_srvFarsiFmtSec(hook.startSec)+'–'+_srvFarsiFmtSec(hook.startSec+SRV_FARSI_SHORT_DEFAULT_SEC)+'</strong></span>'+`<button type="button" id="srvf-short-usehook-${T}" data-srvf-use-hook onclick="_srvFarsiShortUseHook('${T}')" ${_onHook?'disabled':''} style="padding:2px 8px;background:transparent;border:1px solid rgba(201,168,76,0.45);border-radius:5px;color:#c9a84c;font-size:10px;cursor:${_onHook?'default':'pointer'};opacity:${_onHook?0.5:1}">Use suggestion</button>`:hook&&hook.status==='failed'?'<span style="color:var(--dim)">No suggestion ('+escHTML(hook.why)+') — set the section yourself.</span>':''}${editable?`<span id="srvf-short-mode-${T}" data-srvf-mode="${_mode}" style="margin-left:auto;padding:1px 7px;border-radius:9px;font-size:9px;font-weight:800;letter-spacing:0.8px;font-family:'JetBrains Mono',monospace;${_mode==='manual'?'background:rgba(139,92,246,0.15);color:#a78bfa':'background:rgba(201,168,76,0.15);color:#c9a84c'}">${_mode==='manual'?'MANUAL':'SUGGESTED'}</span>`:''}</div>
         ${hook&&hook.status==='done'?`<div style="font-size:10px;color:var(--dim);line-height:1.5;margin-bottom:8px">${escHTML(hook.why)}. A recommendation only, not a detected chorus — change Start, Length or the slider freely.</div>`:''}
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-          <label style="font-size:11px;color:var(--dim)">Start <input id="srvf-short-start-${T}" type="number" min="0" max="${c.maxStart}" step="1" value="${c.startSec==null?'':c.startSec}" ${editable?'':'disabled'} onchange="_srvFarsiShortSet('${T}','startSec',this.value)" style="width:76px;padding:6px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:var(--text)"> s</label>
-          <label style="font-size:11px;color:var(--dim)">Length <input id="srvf-short-dur-${T}" type="number" min="${SRV_FARSI_SHORT_MIN_SEC}" max="${SRV_FARSI_SHORT_MAX_SEC}" step="1" value="${c.durationSec}" ${editable?'':'disabled'} onchange="_srvFarsiShortSet('${T}','durationSec',this.value)" style="width:64px;padding:6px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:var(--text)"> s</label>
+          <label style="font-size:11px;color:var(--dim)">Start <input id="srvf-short-start-${T}" type="number" min="0" max="${c.maxStart}" step="0.1" value="${c.startSec==null?'':c.startSec}" ${editable?'':'disabled'} onchange="_srvFarsiShortSet('${T}','startSec',this.value)" style="width:76px;padding:6px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:var(--text)"> s</label>
+          <label style="font-size:11px;color:var(--dim)">Length <input id="srvf-short-dur-${T}" type="number" min="${SRV_FARSI_SHORT_MIN_SEC}" max="${SRV_FARSI_SHORT_MAX_SEC}" step="0.1" value="${c.durationSec}" ${editable?'':'disabled'} onchange="_srvFarsiShortSet('${T}','durationSec',this.value)" style="width:64px;padding:6px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:var(--text)"> s</label>
           <span id="srvf-short-range-${T}" style="font-size:11px;color:var(--text);font-family:'JetBrains Mono',monospace">${c.startSec==null?'—':_srvFarsiFmtSec(c.startSec)+' – '+_srvFarsiFmtSec(c.startSec+c.durationSec)}${cur&&cur.songSec?' of '+_srvFarsiFmtSec(cur.songSec):' (reading the song…)'}</span>
         </div>
         ${editable?`<input id="srvf-short-slider-${T}" type="range" min="0" max="${c.maxStart}" step="1" value="${c.startSec}" oninput="_srvFarsiShortSet('${T}','startSec',this.value,true)" onchange="_srvFarsiShortSet('${T}','startSec',this.value)" style="width:100%;margin-bottom:8px">`:''}
@@ -19852,7 +19185,7 @@ async function _srvFarsiCreateShortFromLong(taskId){
   const src=_srvFarsiShortSources(task).find(function(x){return String(x.pkg.id)===String(sel.longPkgId);});
   if(!src){say('⚠ Choose a published SRV Farsi Long first.','#ef4444');return false;}
   if(sel.startSec==null||(sel.placeholder&&!sel.manual)){say('⚠ Still finding the suggested section — wait a moment or set Start yourself.','#ef4444');return false;}
-  const dur=Math.round(Number(sel.durationSec)), start=Math.round(Number(sel.startSec));
+  const dur=_srvTenth(sel.durationSec), start=_srvTenth(sel.startSec);
   if(!(dur>=SRV_FARSI_SHORT_MIN_SEC&&dur<=SRV_FARSI_SHORT_MAX_SEC)){say('⚠ The Short must be '+SRV_FARSI_SHORT_MIN_SEC+'–'+SRV_FARSI_SHORT_MAX_SEC+' seconds.','#ef4444');return false;}
   if(!src.songSec){say('⚠ The Long\'s length is still being read — try again in a moment.','#ef4444');return false;}
   if(!(start>=0)||start+dur>src.songSec+0.01){say('⚠ That section runs past the end of the song.','#ef4444');return false;}
@@ -20091,7 +19424,8 @@ function _srvfMixHost(){
   return {
     esc:escHTML,
     who:function(){try{return (currentUser&&currentUser.id)||'unknown';}catch(e){return 'unknown';}},
-    month:function(){return new Date().toISOString().slice(0,7);},
+    month:function(task){const m=task&&window.MMMCadence?window.MMMCadence.periodOf(task,'mix'):'';return /^\d{4}-\d\d$/.test(m)?m:new Date().toISOString().slice(0,7);},
+    standard:function(task){return _srvMixStandardText(task&&window.MMMCadence?window.MMMCadence.periodOf(task,'mix'):'');},
     packages:function(){return (D.packages||[]).filter(function(p){return p&&p.engine==='SRV Farsi';});},
     pkgFor:function(task){return _srvFarsiPkgForTask(task);},
     // The page's package list can be missing the Mix (a fresh browser, or the 8 s package load cut short on a slow connection — the 2026-11-13 save failure).
@@ -27248,10 +26582,10 @@ function renderContinuity(){
     {engine:'All',item:'Hashtags pasted into description'},
     {engine:'SRV Farsi',item:'Language set to Persian/Farsi on YouTube'},
     {engine:'SRV Farsi',item:'Category set to Music on YouTube'},
-    {engine:'SRV Farsi',item:'Long song posted Monday — Short posted Tuesday'},
+    {engine:'SRV Farsi',item:'Scheduled by the VA Agent — Short 24 hours after its Long'},
     {engine:'SRV English',item:'Language set to English on YouTube'},
     {engine:'SRV English',item:'Category set to Music on YouTube'},
-    {engine:'SRV English',item:'Long song posted Thursday — Short posted Saturday'},
+    {engine:'SRV English',item:'Scheduled by the VA Agent — Short 24 hours after its Long'},
     {engine:'NextWave',item:'Category set to Education on YouTube'},
     {engine:'NextWave',item:'Finance disclaimer in description — Finance topics only'},
     {engine:'NextWave',item:'Colin look matches topic — suit/turtleneck/casual'},

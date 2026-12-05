@@ -33,17 +33,13 @@ for (const [k, from, after, want, tzn] of cases) {
   ok('every Short is planned exactly 24 hours after its Long (110 weeks, both DST changes)', off.length === 0, off.slice(0, 3));
 }
 
-// the app's own planner (public/index.html) gives the same slots as the server's
+// CEO 2026-12-05: the app plans no publishing day or time any more
 {
   const html = (await import('node:fs')).readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
-  const a = html.indexOf('const SRV2_SCHEDULE={'), b = html.indexOf('// A plan object from the server', a);
-  const vm = await import('node:vm'); const ctx = vm.createContext({ Intl, Date, Math, Object, String, isFinite, Set });
-  vm.runInContext(html.slice(a, b), ctx);
-  const mism = []; for (let i = 0; i < 800; i++) { const t = Date.UTC(2026, 0, 1) + i * 19 * 3600000 + i * 61000; for (const k of ['long', 'short']) { const after = i % 3 ? null : t + 86400000 * 3; const c = vm.runInContext(`_srvEnglishV2SchedulePlan('${k}', ${t}, [], ${after})`, ctx); const w = S.srv2PlanRelease(k, t, [], after); if (!c || !w || c.utcIso !== w.utcIso) mism.push([k, t, c && c.utcIso, w && w.utcIso]); } }
-  ok('app and server planners agree (1600 cases across 2026-2027, both DST changes)', a > 0 && b > a && mism.length === 0, mism.slice(0, 3));
+  ok('the app carries no fixed release slot table or planner', !/SRV2_SCHEDULE|_srvEnglishV2SchedulePlan|Long Friday 7:00 AM|Planned public release/.test(html));
 }
 
-// ── 2. production runner records the plan in the ledger claim ──
+// ── 2. production runner: private uploads, no release slot recorded ──
 function world() {
   const table = { [P.SRV2_PROD_KEY]: JSON.stringify({ enabled: true, format: 'long', formats: ['long', 'short'], dailyCap: 5, channelId: CH }) }; const uploads = []; let n = 0;
   const tasks = { srve_1792300000000_601: { engine: 'SRV English', isLong: true, contentType: 'Long', status: 'assigned' }, srve_1792300000000_602: { engine: 'SRV English', isLong: true, contentType: 'Long', status: 'assigned' }, srve_1792300000000_603: { engine: 'SRV English', isLong: false, contentFormat: 'short', srvPromo: true, status: 'assigned' }, srve_1792300000000_604: { engine: 'SRV English', isLong: false, contentFormat: 'short', srvPromo: true, status: 'assigned' } };
@@ -69,12 +65,9 @@ const rq = (n, kind) => ({ taskUid: 'srve_1792300000000_' + n, kind, pkgId: 'pkg
   const c = await P.srv2RunProductionUpload(w.deps, rq(603, 'short'), { supabaseUrl: SB });
   const d = await P.srv2RunProductionUpload(w.deps, rq(604, 'short'), { supabaseUrl: SB });
   const e = JSON.parse(w.table[P.SRV2_PROD_LEDGER_KEY] || '{"entries":[]}').entries;
-  ok('Long upload: planned release Friday 30 Oct 7:00 AM EDT recorded on the ledger entry and returned to the app', a.json.plannedRelease && a.json.plannedRelease.utcIso === '2026-10-30T11:00:00.000Z' && e[0].plannedRelease.utcIso === '2026-10-30T11:00:00.000Z' && e[0].plannedRelease.mode === 'manual-public', a.json.plannedRelease);
-  ok('no duplicate slot: the second Long gets the next Friday (6 Nov 7:00 AM EST)', b.json.plannedRelease.utcIso === '2026-11-06T12:00:00.000Z');
-  ok('the Short promotes its Long: the Short of the 6 Nov Long goes on Saturday 7 Nov 7:00 AM', c.json.plannedRelease.utcIso === '2026-11-07T12:00:00.000Z' && c.json.plannedRelease.afterLongRelease === '2026-11-06T12:00:00.000Z', c.json.plannedRelease);
-  ok('the Short of the 30 Oct Long goes on Saturday 31 Oct 7:00 AM (the day after its own Long, not after the other Short)', d.json.plannedRelease.utcIso === '2026-10-31T11:00:00.000Z', d.json.plannedRelease);
+  ok('four uploads succeed and none records or returns a planned release slot', [a, b, c, d].every((x) => x.status === 200 && !x.json.plannedRelease) && e.length === 4 && e.every((x) => !x.plannedRelease), [a.json, e]);
   ok('publication policy: every YouTube upload is PRIVATE with publishAt null; the plan is never sent to YouTube', w.uploads.length === 4 && w.uploads.every((u) => u.privacyStatus === 'private' && u.publishAt === null && !('plannedRelease' in u)));
-  ok('pilot and VA-allowance specs have no planner (production only)', !P.SRV2_PILOT_SPEC.plan && !P.SRV2_VA_SPEC.plan && typeof P.SRV2_PROD_SPEC.plan === 'function');
+  ok('no upload specification plans a release', !P.SRV2_PILOT_SPEC.plan && !P.SRV2_VA_SPEC.plan && !P.SRV2_PROD_SPEC.plan);
 }
 
 // ── 3. sync reports visibility read-only ──
