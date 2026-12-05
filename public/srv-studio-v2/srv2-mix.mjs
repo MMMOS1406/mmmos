@@ -197,7 +197,7 @@ export function mount(root, deps) {
     const tags = S.metaEdited.tags != null ? S.metaEdited.tags : M.srv2MixTags(t);
     return { mixId, monthKey: S.month, title, description, tags, crossfadeSec: t.crossfadeSec, totalSec: t.totalSec, version: SRV2_MIX_UI_VERSION,
       tracks: t.items.map((x, i) => { const s = song(x.pkgId), a = S.analysis[x.pkgId] || {}; return { order: i + 1, pkgId: x.pkgId, taskUid: s.taskUid, title: x.title, youtubeVideoId: s.youtubeVideoId, audioSource: s.audioSource, sourceUrl: s.sourceUrl, sourceDurationSec: a.edges ? a.edges.durationSec : s.durationSec, inSec: a.edges ? a.edges.inSec : null, outSec: a.edges ? a.edges.outSec : null, usedSec: x.durationSec, lufs: a.lufs ?? null, gainDb: a.gainDb ?? null, chapterSec: x.chapterSec, timestamp: x.timestamp, analysed: !!a.edges }; }),
-      image: { avatarId: S.avatarId }, plannedRelease: M.srv2MixMonthlySlot(S.month), playlist: { id: S.config.playlistId || null, title: (S.config.playlistId === M.SRV2_MIX_PLAYLIST.fallback.id ? M.SRV2_MIX_PLAYLIST.fallback.title : 'SRV Studio Mixes') },
+      image: { avatarId: S.avatarId }, playlist: { id: S.config.playlistId || null, title: (S.config.playlistId === M.SRV2_MIX_PLAYLIST.fallback.id ? M.SRV2_MIX_PLAYLIST.fallback.title : 'SRV Studio Mixes') },
       render: S.build ? S.build.stats : null, output: S.output || null, status: S.approved ? 'approved' : S.build ? 'built' : 'draft' };
   };
   async function loadMonth() {
@@ -286,15 +286,14 @@ export function mount(root, deps) {
   function changed() { S.build = null; S.approved = false; S.output = null; saveLocal(); draw(); }
 
   function draw() {
-    const t = tl(); const rec = record(); const chk = rec ? M.srv2MixRecordCheck(rec) : null; const slot = M.srv2MixMonthlySlot(S.month);
-    const slotLabel = new Date(slot.utcIso).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    const t = tl(); const rec = record(); const chk = rec ? M.srv2MixRecordCheck(rec) : null;
     const steps = ['Generate mix', 'Select songs', 'Arrange & preview', 'Visual', 'Metadata', 'Build', 'Approve', 'Private upload', 'Done'];
     const at = { select: 2, approve: 6, done: 8 }[S.step] ?? 2;
     root.innerHTML = `
     <div class="mx-head"><div><div class="mx-eyebrow">SRV STUDIO · MONTHLY MIX</div><div class="mx-title">${esc(monthLabel())}</div></div>
       <div class="mx-row"><label>Month <input id="mx-month" type="month" value="${esc(S.month)}" ${S.busy ? 'disabled' : ''}></label><button id="mx-close" class="mx-ghost">Close</button></div></div>
     <div class="mx-steps">${steps.map((s, i) => `<span class="${i <= at ? 'on' : ''}">${i + 1} · ${s}</span>`).join('')}</div>
-    ${S.el ? `<div class="mx-ready ${S.el.ready ? 'ok' : 'warn'}">${S.el.ready ? `✓ ${S.el.eligibleCount} songs are ready to use (${M.srv2Clock(S.el.possibleSec)} in total) — choose any two or more, in any order; the Mix is exactly as long as your songs` : '⏳ ' + esc(S.el.readiness) + ` — ${S.el.eligibleCount} ready (${M.srv2Clock(S.el.possibleSec)}). Your draft is kept; you can prepare a later month.`} · Planned public release: <b>${esc(slotLabel)}</b> (first Sunday, 12:00 PM ET) — uploads stay PRIVATE</div>${catalogLine()}` : ''}
+    ${S.el ? `<div class="mx-ready ${S.el.ready ? 'ok' : 'warn'}">${S.el.ready ? `✓ ${S.el.eligibleCount} songs are ready to use (${M.srv2Clock(S.el.possibleSec)} in total) — choose any two or more, in any order; the Mix is exactly as long as your songs` : '⏳ ' + esc(S.el.readiness) + ` — ${S.el.eligibleCount} ready (${M.srv2Clock(S.el.possibleSec)}). Your draft is kept; you can prepare a later month.`} · uploads stay PRIVATE; the VA Agent chooses the publishing date and time</div>${catalogLine()}` : ''}
     <div id="mx-busy" class="mx-busy" ${S.busy ? '' : 'hidden'}>${esc(S.busy || '')}</div>
     ${S.busy && S.abort ? '<button id="mx-cancel" class="mx-ghost">Cancel</button>' : ''}
     <div class="mx-msg">${esc(S.msg)}</div>
@@ -329,12 +328,11 @@ export function mount(root, deps) {
   }
   function doneHtml() {
     const m = S.saved; const u = m.upload || {}; const pl = m.playlist || {}; const pc = m.publicConfirmation;
-    const slotLabel = m.plannedRelease ? new Date(m.plannedRelease.utcIso).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '—';
     return `<section><h3>Done — ${esc(m.title)}</h3><table class="mx-t">
       <tr><td>Status</td><td>${esc(m.status)}</td></tr><tr><td>YouTube</td><td>${esc(u.youtubeVideoId || '—')} (PRIVATE until the VA makes it public)</td></tr>
       <tr><td>Playlist</td><td>${pl.status === 'added' || pl.status === 'already' ? '✓ in ' + esc(pl.playlistTitle || 'the playlist') + ' (verified)' : pl.status === 'not_configured' ? 'No playlist configured — add it in YouTube Studio' : esc(pl.error || pl.status || '—')} ${pl.status !== 'added' && pl.status !== 'already' && S.config.playlistId ? '<button id="mx-pl">Retry playlist</button>' : ''}</td></tr>
       <tr><td>Thumbnail</td><td>${m.thumbnail && m.thumbnail.status === 'set' ? '✓ custom 1280×720 thumbnail set' : (m.output && m.output.thumbnailPath ? 'not set yet <button id="mx-thumb">Retry thumbnail</button>' : 'none — set one in YouTube Studio')}</td></tr>
-      <tr><td>Public release</td><td>At <b>${esc(slotLabel)}</b>: YouTube Studio → this video → Visibility → Public → Save. Do not use YouTube scheduling.</td></tr>
+      <tr><td>Publishing</td><td>The VA Agent chooses the date and time and schedules it in YouTube Studio (Visibility → Schedule). The first December Mix only after the CEO has listened and accepted it.</td></tr>
       <tr><td>Confirmation</td><td>${pc ? esc((pc.verifiedByApi ? '✓ ' : '') + 'YouTube reports ' + pc.youtubeReports + ' (' + String(pc.confirmedAt).slice(0, 16).replace('T', ' ') + ' UTC)') : 'not yet'} <button id="mx-public">I made it public</button></td></tr>
       <tr><td>Songs</td><td>${m.tracks.map((t) => esc(t.timestamp + ' ' + t.title)).join('<br>')}</td></tr></table>
       <div class="dim" style="margin-top:6px">✓ Completed: the server verified a finished Private upload on the SRV Studio channel. YouTube may keep processing the file (HD/transcoding) for a while — that is separate and does not hold this task open.</div>
@@ -364,12 +362,10 @@ export function mount(root, deps) {
 }
 const REASONS = { not_public: 'private or not public on YouTube', not_uploaded: 'not uploaded to YouTube yet', not_built: 'no finished Long video yet', no_audio_source: 'its audio file is missing', unknown_duration: 'its length is not recorded', other_channel: 'belongs to another channel', not_found_on_youtube: 'not found on the SRV Studio channel' };
 const reasonText = (r) => REASONS[r] || r;
-// The month whose mix is due next: this month if its first-Sunday slot is still ahead, otherwise next month.
+// Without a Mix task to name it, the builder opens on the current month (New York). No release slot decides the month.
 export function nextMixMonth(nowMs) {
-  const d = new Date(nowMs); let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
-  const key = (yy, mm) => yy + '-' + String(mm).padStart(2, '0');
-  if (Date.parse(M.srv2MixMonthlySlot(key(y, m)).utcIso) <= nowMs) { m++; if (m > 12) { m = 1; y++; } }
-  return key(y, m);
+  const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' }).formatToParts(new Date(nowMs)).forEach((x) => { p[x.type] = x.value; });
+  return p.year + '-' + p.month;
 }
 export const SRV2_MIX_CSS = `
 .mx-overlay{position:fixed;inset:0;z-index:2147483000;background:#0b0b0e;color:#ececef;overflow:auto;font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;padding:18px max(16px,env(safe-area-inset-left,0px)) 60px}

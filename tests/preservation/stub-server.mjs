@@ -10,6 +10,7 @@
 // Used by run.mjs (automated checks) and preview.mjs (a human-navigable, write-safe preview).
 import http from 'node:http';
 import { projectState as _spProject, sanitizeStateSave as _spSanitize } from '../../lib/stateProjection.mjs';
+import { planMusicTasks, hasWork, stateChange } from '../../lib/srvMusicCadence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeFixture } from './fixtures.mjs';
@@ -131,6 +132,13 @@ export function startStub({ publicDir, port = 0, fixture = makeFixture(), quiet 
       if (action === 'ceo_login') return send(res, 200, { ok: true, ceo_session_token: 'stub.session', expires_at: new Date(Date.now() + 3600e3).toISOString() });
       if (action === 'family_login') return json && json.pin === 'stub-pin' ? send(res, 200, { ok: true, family_session_token: 'stub.family', expires_at: new Date(Date.now() + 3600e3).toISOString() }) : send(res, 401, { ok: false, error: 'invalid_credentials' });
       if (action === 'ceo_check_session') return send(res, 200, { ok: true });
+      if (action === 'srv_music_cadence' && fixture.api[action] === undefined) {   // the production queue: the real planner against the fixture store
+        const SK = 'mmm_finance_v118'; const state = JSON.parse(store.settings[SK] || '{"tasks":[]}');
+        const packages = (store.tables.packages || []).map((r) => { try { return JSON.parse(r.full_package); } catch { return null; } }).filter(Boolean);
+        const plan = planMusicTasks({ state, packages, studioShortsOn: true, studioMixOn: true, farsiMixOn: true, nowMs: Date.now() });
+        if (hasWork(plan)) store.settings[SK] = JSON.stringify({ ...state, ...stateChange(state, plan).next });
+        return send(res, 200, { ok: true, created: plan.create, planned: plan.create, reviewed: plan.reconcile, slots: plan.slots, skipped: plan.skipped });
+      }
       // SRV-STUDIO-V2-017 — VA sign-in, modelled on production: no VA PIN set → operator_not_configured (the
       // browser keeps its legacy PIN); with fixture.operatorPin set → server-verified session or invalid_credentials.
       if (action === 'operator_login') {

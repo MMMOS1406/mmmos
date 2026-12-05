@@ -221,13 +221,6 @@ export function srvfCheckPackage(pkg, { memory = null } = {}) {
   return { ok: errors.length === 0, errors, warnings };
 }
 
-// ── release days (planning only: uploads stay private, nothing is scheduled on YouTube) ──
-export const SRVF_RELEASE_DAYS = Object.freeze({
-  long: Object.freeze({ weekday: 5, time: '09:00', status: 'existing' }),      // Friday
-  short: Object.freeze({ weekday: 6, time: '09:00', status: 'existing' }),     // Saturday, after its Long
-  mix: Object.freeze({ weekOfMonth: 1, weekday: 0, time: '12:00', tz: 'America/New_York', status: 'approved' }), // first Sunday of the month (CEO 2026-11-30)
-});
-
 // A published video keeps the presentation it was published with; everything else is built to the current standard.
 export function srvfPresentation(task, pkg) {
   if (pkg && (pkg.srvPublish || pkg._srvYtLongId || pkg._srvYtShortId) && !(pkg.srvRender && pkg.srvRender.standard === SRVF_STANDARD)) return 'legacy';

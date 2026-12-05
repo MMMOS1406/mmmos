@@ -56,7 +56,7 @@ async function run(taskExtra) {
   return { out, calls, ledger: JSON.parse(settings.get(P.SRV2_PROD_LEDGER_KEY)) };
 }
 const real = await run({});
-ok('production upload: playlist added once, release slot planned, settings read back from YouTube', real.out.status === 200 && real.calls.playlist === 1 && !!real.out.json.plannedRelease && real.out.json.verification.ok === true && real.calls.verify.privacyStatus === 'private' && real.calls.verify.containsSyntheticMedia === true, real.out.json);
+ok('production upload: playlist added once, no fixed release slot, settings read back from YouTube', real.out.status === 200 && real.calls.playlist === 1 && !real.out.json.plannedRelease && real.out.json.verification.ok === true && real.calls.verify.privacyStatus === 'private' && real.calls.verify.containsSyntheticMedia === true, real.out.json);
 const test = await run({ name: 'SRV English — Long [TEST]', isTest: true });
 ok('test upload: no playlist, no release slot, marked as a test in the ledger', test.out.status === 200 && test.calls.playlist === 0 && !test.out.json.plannedRelease && test.out.json.playlist.status === 'skipped' && test.ledger.entries[0].test === true, test.out.json);
 
@@ -74,7 +74,7 @@ ok('test upload: no playlist, no release slot, marked as a test in the ledger', 
     return { out, playlistKind };
   };
   const good = await shortRun(base, { id: 200, engine: 'SRV English', status: 'done', isLong: true });
-  ok('Short from a published Long: uploaded privately, Short playlist, planned release slot', good.out.status === 200 && good.playlistKind === 'short' && !!good.out.json.plannedRelease, good.out.json);
+  ok('Short from a published Long: uploaded privately, Short playlist, no fixed release slot', good.out.status === 200 && good.playlistKind === 'short' && !good.out.json.plannedRelease, good.out.json);
   ok('Short from an unpublished Long is refused', (await shortRun({ ...base, srvProduction: undefined }, { id: 200, engine: 'SRV English' })).out.json.error === 'short_source_long_not_published');
   ok('Short from a test song is refused', (await shortRun(base, { id: 200, engine: 'SRV English', isTest: true })).out.json.error === 'short_source_long_is_test');
   const render = (await import('node:fs')).readFileSync(new URL('../../public/srv-studio-v2/srv2-render.mjs', import.meta.url), 'utf8');

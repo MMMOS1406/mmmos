@@ -32,7 +32,7 @@ try {
     o.shortAllowed = _srvEnglishV2ChooseFormat('9101', 'short'); const made = D.tasks.filter((x) => x.srvShortRequestedFrom === 9101);
     o.separate = made.length === 1 && made[0].srvPromo === true && made[0].contentFormat === 'short' && String(made[0].id) !== '9101' && JSON.stringify(long()) === before;
     _srvEnglishV2ChooseFormat('9101', 'short'); o.reused = D.tasks.filter((x) => x.srvShortRequestedFrom === 9101).length === 1;
-    o.noCapacity = engineWeeklyLoad('SRV English') === D.tasks.filter((x) => x.engine === 'SRV English' && x.srvShortRequestedFrom == null && !_AUTO_ASSIGN_TERMINAL.has(String(x.status || '').toLowerCase()) && !_srvFarsiIsTestTask(x)).length;
+    o.noCapacity = engineWeeklyLoad('SRV English') === D.tasks.filter((x) => x.engine === 'SRV English' && x.srvShortRequestedFrom == null && !x.srvMixTask && !_AUTO_ASSIGN_TERMINAL.has(String(x.status || '').toLowerCase()) && !_srvFarsiIsTestTask(x)).length;
     D.tasks = D.tasks.filter((x) => x.srvShortRequestedFrom == null);
     const keep = D.packages, keepC = hasCache ? _srvEnglishLongCache : null; D.packages = D.packages.filter((p) => p.engine !== 'SRV English'); if (hasCache) _srvEnglishLongCache = [];
     o.shortRefused = _srvEnglishV2ChooseFormat('9101', 'short') === false && D.tasks.find((x) => String(x.id) === '9101').contentFormat === 'long' && !D.tasks.some((x) => x.srvShortRequestedFrom != null); o.msg = _srvEnglishV2FormatSelectorHtml(D.tasks.find((x) => String(x.id) === '9101'), '9101').includes('No Short was created');

@@ -108,8 +108,8 @@ const firstFreeSlot = (E) => E.run("(function(){const t=new Set(Object.keys(D._p
     const farsiSlot = firstFreeSlot(E); E.ctx.D._publishSlots[farsiSlot] = 'pkg_farsi_1';
     const expected = firstFreeSlot(E);
     await E.run("_srvEnglishV2Publish('p4','4')"); await E.settle();
-    ok('Live: a non-TEST publish assigns exactly the next free slot through the unchanged _assignPublishSlot', p.publishAt === expected && E.ctx.D._publishSlots[expected] === 'p4' && Object.keys(E.ctx.D._publishSlots).length === 2);
-    ok('Live: the scheduled time is sent to YouTube, title has no [TEST], isTest not stamped', E.calls.yt[0].publishAt === expected && !/\[TEST\]/.test(E.calls.yt[0].title) && p.isTest !== true);
+    ok('Live: a non-TEST publish takes no publishing slot (CEO 2026-12-05: the VA Agent schedules in YouTube Studio)', !p.publishAt && Object.keys(E.ctx.D._publishSlots).length === 1);
+    ok('Live: no schedule is sent to YouTube, title has no [TEST], isTest not stamped', E.calls.yt[0].publishAt === null && !/\[TEST\]/.test(E.calls.yt[0].title) && p.isTest !== true);
     ok('Live: the SRV Farsi slot is neither reused nor moved', E.ctx.D._publishSlots[farsiSlot] === 'pkg_farsi_1' && expected !== farsiSlot);
   }
   {

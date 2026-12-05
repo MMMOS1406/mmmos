@@ -202,6 +202,8 @@
     if (op) {
       [].slice.call(op.querySelectorAll('.card')).forEach(function (card) { var head = (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40).toUpperCase(); if (other.some(function (n) { return head.indexOf(n) >= 0; })) card.style.display = 'none'; });
     }
+    if (op) [].slice.call(op.querySelectorAll('[data-queue-engine]')).forEach(function (row) { row.style.display = row.getAttribute('data-queue-engine') === engine ? 'flex' : 'none'; });
+    if (op) [].slice.call(op.querySelectorAll('[data-engine-panel]')).forEach(function (card) { card.style.display = card.getAttribute('data-engine-panel') === engine ? '' : 'none'; });   // a business page shows its own production panel only
     var planner = [];
     [].slice.call(c.children).forEach(function (el) {
       if (el === op || el.id === 'h2Ws') return;
@@ -211,7 +213,7 @@
     });
     var ws = $('h2Ws');
     if (op && ws && ws.nextSibling !== op) c.insertBefore(op, ws.nextSibling);   // the business's own production panel first
-    if (planner.length) { var d = document.createElement('div'); d.className = 'h2-div'; d.textContent = 'Shared planner and test controls — both businesses'; c.insertBefore(d, planner[0]); }
+    if (planner.length) { var d = document.createElement('div'); d.className = 'h2-div'; d.textContent = 'Maintenance — both businesses'; c.insertBefore(d, planner[0]); }
   }
   function scopePackages() {
     var el = $('pkgList'); if (!el) return;

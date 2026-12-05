@@ -23,7 +23,7 @@ try {
   const { page, pageErrors } = await openPage(browser, stub.origin); await login(page, stub.origin, 'va'); await settle(page, stub.origin, 1200);
   const probe = await page.evaluate(() => ({ user: currentUser && currentUser.id, keys: Object.keys(D).filter((k) => ['income', 'debts', 'portfolio', 'plaidItems', 'availableCash', 'investmentEngine', 'ceoCCDecisions'].includes(k)).map((k) => [k, JSON.stringify(D[k])]), tasks: (D.tasks || []).map((t) => t.engine + '#' + t.id), body: document.body.innerText.slice(0, 6000), all: JSON.stringify(D).slice(0, 400000) }));
   check('VA signed in (operator) and the app rendered its operator screen', probe.user === 'va' && /OPERATOR MODE|SRV FARSI|SRV ENGLISH/i.test(probe.body));
-  check('the VA page holds ONLY the two SRV engines\' tasks (Investment, NextWave, AI Studio tasks are not in memory)', probe.tasks.sort().join() === 'SRV English#502,SRV Farsi#501', probe.tasks.join());
+  check('the VA page holds ONLY the two SRV engines\' tasks (Investment, NextWave, AI Studio tasks are not in memory)', probe.tasks.every((x) => /^SRV (Farsi|English)#/.test(x)) && probe.tasks.includes('SRV English#502') && probe.tasks.includes('SRV Farsi#501'), probe.tasks.join());   // the production queue adds further music tasks
   check('NONE of the Finance / Plaid / Investment / goals / CEO values reach the VA page (D and visible text)', !HIDDEN.test(probe.all) && !HIDDEN.test(probe.body));
   check('SRV task data incl. the experiment tag is intact for the VA', await page.evaluate(() => { const t = D.tasks.find((x) => x.id === 502); return !!(t && t.experiment && t.experiment.arm === 'A'); }));
   // a real VA edit through the app's own save path

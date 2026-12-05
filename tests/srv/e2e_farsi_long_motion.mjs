@@ -82,7 +82,7 @@ check('the thumbnail keeps the unzoomed framing', Math.abs(widths[0] / thumbW - 
 const mbps = (fs.statSync(f).size * 8) / SECS / 1e6;
 check('the Long stays within its size allowance (about 4 Mb/s, near 105 MB for 3:30)', mbps < 5, mbps.toFixed(2) + ' Mb/s');
 const src = fs.readFileSync(path.join(repo, 'public/index.html'), 'utf8');
-check('this release has its own build marker and renderer version', /const SRV_FARSI_UI_BUILD='srvf-2026-12-04-a'/.test(src) && /const SRV_FARSI_RENDERER_VERSION='srvf-render-2026-12-04-silkroad3'/.test(src));
+check('this release has its own build marker and renderer version', /const SRV_FARSI_UI_BUILD='srvf-2026-12-05-a'/.test(src) && /const SRV_FARSI_RENDERER_VERSION='srvf-render-2026-12-04-silkroad3'/.test(src));
 check('the Short card keeps its own flake count and size (no Long shading)', /\*\(isShort\?1:SRV_FARSI_LONG_SNOW\.countMul\)/.test(src) && /\(isShort\?1:LS\.sizeMul\)/.test(src) && /const map=isShort\?null:_farsiGroundMap\(\);/.test(src));
 
 // the sound starting late must not cut the end of the song: play() resolves at once, the sound begins 1.5 s later
