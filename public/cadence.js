@@ -33,6 +33,8 @@
     var y = +month.slice(0, 4), m = +month.slice(5, 7) - 1, first = new Date(y, m, 1, 12);
     return weekKey(addDays(first, (8 - first.getDay()) % 7 + 21));
   }
+  // a time written as an ISO string or as epoch milliseconds (number or digits): milliseconds, or NaN
+  function toMs(v) { if (v == null || v === '') return NaN; if (typeof v === 'number') return v; return /^\d{10,}$/.test(String(v)) ? Number(v) : Date.parse(String(v)); }
   function parseDay(s) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; }
   function formatOf(t) {
     if (!t) return '';
@@ -83,6 +85,37 @@
     });
   }
   function nextTask(tasks, name) { return queue(tasks).filter(function (t) { return t.engine === name; })[0] || null; }
+
+  // Where a task stands (CEO order 2026-12-06): 'actionable' (can be worked now), 'deferred' (waits for something that is not a fault, e.g. its Long
+  // being public) or 'blocked' (a recorded reason stops it). A deferred task never blocks other work. Pure: it only reads what the tasks record.
+  //   a Long task records when it goes public in 'publicAt' (ISO, set by the VA when it schedules the Long) or 'publicConfirmed' = true.
+  function standing(t, tasks, ctx) {
+    var now = (ctx && ctx.now && typeof ctx.now.getTime === 'function') ? ctx.now : new Date();
+    if (t && t.blockedReason) return { state: 'blocked', why: String(t.blockedReason).slice(0, 160), next: null, on: null };
+    if (formatOf(t) === 'short') {
+      var of = pairedLongId(t);
+      var L = of == null ? null : mine(tasks, t.engine).filter(function (x) { return formatOf(x) === 'long' && String(x.id) === String(of); })[0] || null;
+      if (L) {
+        if (isOpen(L)) return { state: 'deferred', why: 'its Long #' + L.id + ' is not finished yet', next: null, on: L.id };
+        if (L.publicConfirmed === true) return { state: 'actionable', why: '', next: null, on: null };
+        var at = L.publicAt ? toMs(L.publicAt) : NaN;
+        if (isFinite(at)) return at <= now.getTime() ? { state: 'actionable', why: '', next: null, on: null } : { state: 'deferred', why: 'its Long #' + L.id + ' is not public yet', next: new Date(at).toISOString(), on: L.id };
+        // No public date is recorded: a Long finished within the last 14 days may still be waiting for its release; an older one is taken as public (the VA confirms it in YouTube either way).
+        var doneAt = toMs(L.completedAt != null && L.completedAt !== '' ? L.completedAt : L.updatedAt);
+        if (isFinite(doneAt) && now.getTime() - doneAt < 14 * 86400000) return { state: 'deferred', why: 'its Long #' + L.id + ' may not be public yet (no public date is recorded; the VA confirms it in YouTube)', next: null, on: L.id };
+        return { state: 'actionable', why: '', next: null, on: null };
+      }
+    }
+    return { state: 'actionable', why: '', next: null, on: null };
+  }
+  // The queue with each task's standing: actionable work first (queue order), then blocked, then deferred (soonest first). Deferred work never stands in front of eligible work.
+  function ordered(tasks, ctx) {
+    var rank = { actionable: 0, blocked: 1, deferred: 2 };
+    var rows = queue(tasks).map(function (t, i) { var s = standing(t, tasks, ctx); return { task: t, state: s.state, why: s.why, next: s.next, on: s.on, pos: i }; });
+    return rows.sort(function (a, b) { return rank[a.state] - rank[b.state] || (a.state === 'deferred' ? String(a.next || '9').localeCompare(String(b.next || '9')) : 0) || a.pos - b.pos; });
+  }
+  function nextActionable(tasks, name, ctx) { return ordered(tasks, ctx).filter(function (r) { return r.state === 'actionable' && r.task.engine === name; }).map(function (r) { return r.task; })[0] || null; }
+  function nextDeferred(tasks, name, ctx) { return ordered(tasks, ctx).filter(function (r) { return r.state === 'deferred' && r.task.engine === name; })[0] || null; }
 
   // input: { now: Date (company day), tasks: [...], slots: {}, channels: { name: { paused, shortsOn, mixOn } },
   //          published: { name: [{ pkgId, taskId, day: Date, hasShort }] }   finished Longs on YouTube that may still need a Short
@@ -151,5 +184,5 @@
   }
 
   var REASONS = { business_paused: 'the business is paused', shorts_not_switched_on: 'Shorts are not switched on', mix_not_switched_on: 'the Mix builder is not switched on', queue_full: 'two Longs are still open' };
-  root.MMMCadence = { plan: plan, queue: queue, nextTask: nextTask, formatOf: formatOf, isOpen: isOpen, isTest: isTest, isCancelled: isCancelled, pairedLongId: pairedLongId, cycleOf: cycleOf, periodOf: periodOf, fourthWeekOf: fourthWeekOf, weekKey: weekKey, monthKey: monthKey, isoDay: isoDay, CHANNELS: CHANNELS, REASONS: REASONS };
+  root.MMMCadence = { plan: plan, queue: queue, nextTask: nextTask, standing: standing, ordered: ordered, nextActionable: nextActionable, nextDeferred: nextDeferred, formatOf: formatOf, isOpen: isOpen, isTest: isTest, isCancelled: isCancelled, pairedLongId: pairedLongId, cycleOf: cycleOf, periodOf: periodOf, fourthWeekOf: fourthWeekOf, weekKey: weekKey, monthKey: monthKey, isoDay: isoDay, CHANNELS: CHANNELS, REASONS: REASONS };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -21,11 +21,12 @@ async function decodeFrom(url, fetchImpl, signal) {
 export async function analyseSong(song, { fetchImpl = fetch, signal } = {}) {
   const buf = await decodeFrom(song.sourceUrl, fetchImpl, signal); const ch = chans(buf); const edges = A.srv2Edges(ch, SR, song.audioSource);
   const i0 = Math.round(edges.inSec * SR), i1 = Math.round(edges.outSec * SR); const lufs = EM.srv2Loudness(ch.map((c) => c.subarray(i0, i1)), SR).lufs; const g = A.srv2NormGain(lufs);
-  return { pkgId: song.pkgId, audioSource: song.audioSource, edges, lufs, gainDb: g.gainDb, gain: g.gain, boostCapped: g.capped, sampleRate: buf.sampleRate, analysedAt: new Date().toISOString(), version: SRVF_RENDER_VERSION };
+  const tailFadeSec = F.srvfTailFadeSec(ch, SR, edges.outSec), joinSec = F.srvfJoinFromFade(tailFadeSec);   // how this song's own ending lets the next one come in
+  return { pkgId: song.pkgId, audioSource: song.audioSource, edges, tailFadeSec, joinSec, lufs, gainDb: g.gainDb, gain: g.gain, boostCapped: g.capped, sampleRate: buf.sampleRate, analysedAt: new Date().toISOString(), version: SRVF_RENDER_VERSION };
 }
 // The timeline the video AND the description both use: each song's length is what is actually used (after trimming).
 export function timelineFrom(tracks, analysis) {
-  return F.srvfMixTimeline(tracks.map((t) => ({ pkgId: t.pkgId, title: t.title, finglish: t.finglish, youtubeVideoId: t.youtubeVideoId, artist: t.artist, durationSec: analysis && analysis[t.pkgId] ? analysis[t.pkgId].edges.usedSec : t.durationSec })));
+  return F.srvfMixTimeline(tracks.map((t) => ({ pkgId: t.pkgId, title: t.title, finglish: t.finglish, youtubeVideoId: t.youtubeVideoId, artist: t.artist, durationSec: analysis && analysis[t.pkgId] ? analysis[t.pkgId].edges.usedSec : t.durationSec, joinSec: undefined })).map((t, i, all) => ({ ...t, joinSec: i > 0 && analysis && analysis[tracks[i - 1].pkgId] ? analysis[tracks[i - 1].pkgId].joinSec : undefined })));
 }
 export function pickMime() { for (const m of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']) if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m; return null; }
 
@@ -34,6 +35,18 @@ export async function loadFonts() { try { const txt = 'آهنگ فارسی دی�
 
 // mix: the saved Mix record (tracks with cover refs, title, background). covers: { [pkgId]: { src, focus } } resolved by the caller from the SRV Farsi cover libraries (never regenerated).
 // previewSample: ONLY for the CEO preview's time-compressed demonstration (the 30-minute rule is skipped and the result is marked sample). Production callers never pass it.
+// A timer in a worker keeps ticking when the tab is in the background (the SRV Studio renderer does the same); without Worker support it falls back to the main-thread timer.
+function makeTicker(fps, onTick) {
+  const ms = 1000 / fps; let w = null, id = null, dead = false;
+  try {
+    const code = `let t=null,n=0,s=0;onmessage=e=>{if(e.data==='stop'){clearTimeout(t);return;}s=performance.now();n=0;const k=()=>{n++;postMessage(0);t=setTimeout(k,Math.max(0,s+n*${ms}-performance.now()));};k();};`;
+    w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))); w.onmessage = () => { if (!dead) onTick(); }; w.postMessage('start');
+    return () => { dead = true; try { w.postMessage('stop'); w.terminate(); } catch (_) {} };
+  } catch (_) {
+    const s = performance.now(); let n = 0; const k = () => { if (dead) return; n++; onTick(); id = setTimeout(k, Math.max(0, s + n * ms - performance.now())); }; k();
+    return () => { dead = true; clearTimeout(id); };
+  }
+}
 export async function renderFarsiMix({ tracks, analysis, tl, mix, covers, bgCoverSrc = null, canvas, onProgress, signal, fetchImpl = fetch, videoBitsPerSecond = 6_000_000, fps = F.SRVF_MIX_CONFIG.fps, seed = 1, previewSample = false }) {
   const say = (m, f) => { try { onProgress && onProgress(m, f); } catch (_) {} };
   const v = F.srvfMixValidate(tl, { category: mix.category, mood: mix.mood, songs: tracks });
@@ -61,16 +74,22 @@ export async function renderFarsiMix({ tracks, analysis, tl, mix, covers, bgCove
   const feeder = (async () => { try { for (let k = 1; k < segs.length; k++) { await waitPlaying(segs[k - 1].fromSec); if (finished || (signal && signal.aborted)) return; schedule(await prepare(k)); if (k + 1 < segs.length) getSong(k + 1).catch(() => {}); } } catch (e) { failure = e; } })();
   // CEO correction 2026-11-17: recording starts at the instant the first audio sample plays, so the file's time zero IS the timeline's time zero and every chapter timestamp lands on its transition (before, the file began about 0.4 s early).
   while (actx.currentTime < t0 - 0.004) await sleep(4);
-  rec.start(1000); let frame = 0, slow = 0;
+  rec.start(1000); let frame = 0, slow = 0, stopTick = () => {}, worstGap = 0, lastDraw = performance.now(), busy = false;
   try {
     await new Promise((resolve, reject) => {
+      // Frames are driven by a timer in a worker (it keeps ticking when this tab is in the background; main-thread timers are throttled to about one tick a second, which made the waves and the snow
+      // stutter once the VA switched to another window). The picture is a function of the audio clock, so a late frame is never a slow one.
       const step = () => {
-        if (signal && signal.aborted) { reject(abortErr()); return; } if (failure) { reject(failure); return; }
-        const t = actx.currentTime - t0; if (t >= duration + 0.2) { resolve(); return; }
-        const p0 = performance.now(); scene.draw(ctx, Math.max(0, t)); if (vt) vt.requestFrame(); if (performance.now() - p0 > 1000 / fps) slow++;
-        if (frame++ % 30 === 0) say(`Rendering ${F.srvfClock(Math.max(0, t))} / ${F.srvfClock(duration)}`, Math.min(1, t / duration));
-        setTimeout(step, Math.max(0, 1000 / fps - 2));
-      }; step();
+        if (busy) return; busy = true;
+        try {
+          if (signal && signal.aborted) { stopTick(); reject(abortErr()); return; } if (failure) { stopTick(); reject(failure); return; }
+          const t = actx.currentTime - t0; if (t >= duration + 0.2) { stopTick(); resolve(); return; }
+          const p0 = performance.now(); worstGap = Math.max(worstGap, p0 - lastDraw); lastDraw = p0;
+          scene.draw(ctx, Math.max(0, t)); if (vt) vt.requestFrame(); if (performance.now() - p0 > 1000 / fps) slow++;
+          if (frame++ % 30 === 0) say(`Rendering ${F.srvfClock(Math.max(0, t))} / ${F.srvfClock(duration)}`, Math.min(1, t / duration));
+        } catch (e) { stopTick(); reject(e); } finally { busy = false; }
+      };
+      stopTick = makeTicker(fps, step);
     });
   } finally {
     finished = true; try { rec.stop(); } catch (_) {} await stopped.catch(() => {}); for (const s of live) { try { s.stop(); } catch (_) {} } try { await actx.close(); } catch (_) {} stream.getTracks().forEach((x) => x.stop()); await feeder; decoded.clear();
@@ -79,5 +98,5 @@ export async function renderFarsiMix({ tracks, analysis, tl, mix, covers, bgCove
   const tc = document.createElement('canvas'); tc.width = 1280; tc.height = 720; const cv = covers[(mix.thumbCover && mix.thumbCover.pkgId) || tracks[0].pkgId] || covers[tracks[0].pkgId];
   drawMixThumbnail(tc.getContext('2d'), { background: mix.thumbBackground || 'night-gold', moodLabel: 'Deep House Mix', titleFa: 'گلچین دیپ هاوس فارسی', tracks: tl.items, cover: cv ? { img: images.covers[tracks.findIndex((t) => covers[t.pkgId] === cv)].img, focus: cv.focus, published: !!cv.published } : null, runtimeLabel: Math.round(duration / 60) + ' MIN' });
   const thumbBlob = await new Promise((r) => tc.toBlob(r, 'image/jpeg', 0.92));
-  return { blob, mime, thumbBlob, stats: { sample: !!previewSample, version: SRVF_RENDER_VERSION, width: cfg.width, height: cfg.height, fps, durationSec: +duration.toFixed(2), sizeBytes: blob.size, slowFrames: slow, frames: frame, peakDecodedSongs: peakSongs, songs: tracks.length, chapters: tl.items.map((x) => ({ at: x.timestamp, title: x.title })) } };
+  return { blob, mime, thumbBlob, stats: { sample: !!previewSample, version: SRVF_RENDER_VERSION, width: cfg.width, height: cfg.height, fps, durationSec: +duration.toFixed(2), sizeBytes: blob.size, slowFrames: slow, longestFrameGapMs: Math.round(worstGap), frames: frame, peakDecodedSongs: peakSongs, songs: tracks.length, chapters: tl.items.map((x) => ({ at: x.timestamp, title: x.title })) } };
 }

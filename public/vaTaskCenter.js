@@ -54,24 +54,28 @@
   var detail = function (id, inner) { return '<details data-tc-open="' + esc(id) + '"' + (ui.openIds[id] ? ' open' : '') + '><summary>Read the instructions</summary>' + inner + '</details>'; };
 
   /* ───── VA view: approved tasks only ───── */
+  // A completed instruction is permanent knowledge, not outstanding work: it is kept in a closed section, never drawn as active.
+  function vaItem(x) {
+    var st = x.status.state;
+    return '<div class="tc-i" data-tc-item="' + esc(x.brief_id) + '" data-tc-state="' + esc(st) + '">' + pill(st) + '<span class="tc-t" dir="auto">' + esc(x.title) + '</span><div class="tc-m">' + esc(scopeText(x.scope, x.task_ids, x.business)) + ' · approved version ' + x.version + (x.withheld.length ? ' · not for task ' + esc(x.withheld.join(', ')) + ' (running test)' : '') + (x.status.note ? ' · ' + esc(x.status.note) : '') + '</div>' +
+      detail(x.brief_id, bodyHtml(x.instructions)) +
+      '<input type="text" data-tc-note="' + esc(x.brief_id) + '" maxlength="600" placeholder="Note (required for Blocked)" value="' + esc(ui.notes[x.brief_id] || '') + '">' +
+      ['in_progress', 'completed', 'blocked'].map(function (s) { return '<button type="button" data-tc="status" data-id="' + esc(x.brief_id) + '" data-version="' + x.version + '" data-state="' + s + '"' + (s === st ? ' aria-pressed="true"' : '') + '>' + LABEL[s] + '</button>'; }).join('') + '</div>';
+  }
+  var doneBox = function (html, n, key) { return n ? '<details data-tc-done-box' + (ui.openIds[key] ? ' open' : '') + '><summary data-tc-open-key="' + esc(key) + '">Completed instructions (' + n + ') — permanent history</summary>' + html + '</details>' : ''; };
   function vaList(d) {
     if (d.error) return '<div class="tc-msg">VA tasks could not be loaded (' + esc(d.error) + '). Reload before starting any production.</div>';
     if (!d.value) return '<div>Loading…</div>';
     var items = d.value.briefs; if (!items.length) return '<div>No approved tasks.</div>';
-    return items.map(function (x) {
-      var st = x.status.state;
-      return '<div class="tc-i" data-tc-item="' + esc(x.brief_id) + '">' + pill(st) + '<span class="tc-t" dir="auto">' + esc(x.title) + '</span><div class="tc-m">' + esc(scopeText(x.scope, x.task_ids, x.business)) + ' · approved version ' + x.version + (x.withheld.length ? ' · not for task ' + esc(x.withheld.join(', ')) + ' (running test)' : '') + (x.status.note ? ' · ' + esc(x.status.note) : '') + '</div>' +
-        detail(x.brief_id, bodyHtml(x.instructions)) +
-        '<input type="text" data-tc-note="' + esc(x.brief_id) + '" maxlength="600" placeholder="Note (required for Blocked)" value="' + esc(ui.notes[x.brief_id] || '') + '">' +
-        ['in_progress', 'completed', 'blocked'].map(function (s) { return '<button type="button" data-tc="status" data-id="' + esc(x.brief_id) + '" data-version="' + x.version + '" data-state="' + s + '"' + (s === st ? ' aria-pressed="true"' : '') + '>' + LABEL[s] + '</button>'; }).join('') + '</div>';
-    }).join('');
+    var active = items.filter(function (x) { return x.status.state !== 'completed'; }), done = items.filter(function (x) { return x.status.state === 'completed'; });
+    return (active.length ? active.map(vaItem).join('') : '<div data-tc-none style="font-weight:700;color:#22c55e">No outstanding instructions.</div>') + doneBox(done.map(vaItem).join(''), done.length, 'va|' + ui.biz);
   }
   /* ───── CEO view: every task, drafts included ───── */
   function ceoList(d) {
     if (d.error) return '<div class="tc-msg">VA tasks could not be loaded (' + esc(d.error) + ').</div>';
     if (!d.value) return '<div>Loading…</div>';
     var items = d.value.briefs;
-    var rows = items.map(function (b) {
+    var rowOf = function (b) {
       var last = b.versions[b.versions.length - 1], pending = last && !last.decision ? last : null;
       var live = !b.withdrawn && b.approved_version !== null ? b.versions.filter(function (v) { return v.n === b.approved_version; })[0] : null;
       var shown = pending || live || last, c = shown.content;
@@ -84,8 +88,10 @@
         '<button type="button" data-tc="edit" data-id="' + esc(b.id) + '">Edit</button>' +
         (live && st.state !== 'pending' ? '<button type="button" data-tc="status" data-id="' + esc(b.id) + '" data-version="' + live.n + '" data-state="pending">Set back to Pending</button>' : '') +
         (!b.withdrawn ? '<button type="button" class="r" data-tc="cancel" data-id="' + esc(b.id) + '">Cancel task</button>' : '') + '</div>';
-    }).join('');
-    return (ui.form ? form(d) : '<button type="button" class="g" data-tc="new">+ New task</button>') + (rows || '<div>No tasks yet.</div>');
+    };
+    var isDone = function (b) { var live = !b.withdrawn && b.approved_version !== null ? b.versions.filter(function (v) { return v.n === b.approved_version; })[0] : null; var last = b.versions[b.versions.length - 1]; if (!live || (last && !last.decision)) return false; var rs = b.reports.filter(function (r) { return r.version === live.n; }); return rs.length > 0 && rs[rs.length - 1].state === 'completed'; };
+    var activeRows = items.filter(function (b) { return !isDone(b); }).map(rowOf).join(''), doneRows = items.filter(isDone).map(rowOf).join(''), nDone = items.filter(isDone).length;
+    return (ui.form ? form(d) : '<button type="button" class="g" data-tc="new">+ New task</button>') + (activeRows || (items.length ? '<div data-tc-none style="font-weight:700;color:#22c55e">No outstanding instructions.</div>' : '<div>No tasks yet.</div>')) + doneBox(doneRows, nDone, 'ceo|' + ui.biz);
   }
   function form(d) {
     var f = ui.form;
@@ -138,7 +144,10 @@
     var f = t.getAttribute('data-tc-f'); if (f && ui.form) ui.form[f] = t.value;
     var n = t.getAttribute('data-tc-note'); if (n) ui.notes[n] = t.value;
   });
-  document.addEventListener('toggle', function (e) { var k = e.target && e.target.getAttribute && e.target.getAttribute('data-tc-open'); if (k) ui.openIds[k] = e.target.open; }, true);
+  document.addEventListener('toggle', function (e) {
+    var k = e.target && e.target.getAttribute && e.target.getAttribute('data-tc-open'); if (k) ui.openIds[k] = e.target.open;
+    var s = e.target && e.target.hasAttribute && e.target.hasAttribute('data-tc-done-box') && e.target.querySelector('summary[data-tc-open-key]'); if (s) ui.openIds[s.getAttribute('data-tc-open-key')] = e.target.open;
+  }, true);
 
   /* ───── production task card ───── */
   function cardHtml(d, task) {
@@ -147,7 +156,10 @@
     var mine = task.experiment ? [] : items.filter(function (x) { return x.scope === 'task' ? x.task_ids.indexOf(id) >= 0 : true; });
     if (task.experiment) return items.some(function (x) { return x.scope === 'business' || x.withheld.indexOf(id) >= 0; }) ? '<div class="tc">This task belongs to a running test: follow the test instruction only. VA Task Center instructions do not apply here.</div>' : '';
     if (!mine.length) return '';
-    return '<div class="tc"><div class="tc-h">📌 CEO-APPROVED VA TASKS FOR THIS PRODUCTION</div>' + mine.map(function (x) { return '<div class="tc-i" data-tc-item="' + esc(x.brief_id) + '">' + pill(x.status.state) + '<span class="tc-t" dir="auto">' + esc(x.title) + '</span><div class="tc-m">' + esc(scopeText(x.scope, x.task_ids, x.business)) + ' · version ' + x.version + '</div>' + bodyHtml(x.instructions) + '</div>'; }).join('') +
+    var one = function (x) { return '<div class="tc-i" data-tc-item="' + esc(x.brief_id) + '" data-tc-state="' + esc(x.status.state) + '">' + pill(x.status.state) + '<span class="tc-t" dir="auto">' + esc(x.title) + '</span><div class="tc-m">' + esc(scopeText(x.scope, x.task_ids, x.business)) + ' · version ' + x.version + '</div>' + bodyHtml(x.instructions) + '</div>'; };
+    var act = mine.filter(function (x) { return x.status.state !== 'completed'; }), fin = mine.filter(function (x) { return x.status.state === 'completed'; });
+    return '<div class="tc"><div class="tc-h">📌 CEO-APPROVED VA TASKS FOR THIS PRODUCTION</div>' + (act.length ? act.map(one).join('') : '<div data-tc-none style="font-weight:700;color:#22c55e">No outstanding instructions for this production.</div>') +
+      (fin.length ? '<details data-tc-done-box><summary>Completed instructions (' + fin.length + ') — permanent history</summary>' + fin.map(one).join('') + '</details>' : '') +
       '<div class="tc-m">Policies, publishing rules and any test instruction come first.</div></div>';
   }
   function fill() {

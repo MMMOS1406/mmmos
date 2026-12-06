@@ -2748,7 +2748,7 @@ async function savePackageToSupabase(pkg){
       // v13.55.5 — verbose log so we can verify writes happen
       const fieldSummary = ['videoUrl','renderStatus','submagicProjectId','uploadStatus','youtubeVideoId'].filter(k=>clean[k]).map(k=>k+'='+(typeof clean[k]==='string'?clean[k].slice(0,30):clean[k])).join(' · ');
       console.log('[v13.55.5] pkg upsert OK · id:', clean.id, '· pipeline fields:', fieldSummary || '(none)');
-      pkg._pendingSync=false;
+      pkg._pendingSync=false; globalThis._pkgSaveFailure=null;
       // 2026-10-16 — the per-save full backup (every package as one app_settings value, ~8.6 MB) is no longer written
       // here: it exceeds the browser role's 3 s statement timeout, has failed on every save since 2026-05-23 and added
       // seconds to every package save in every business. The packages table written above is the record.
@@ -2756,6 +2756,7 @@ async function savePackageToSupabase(pkg){
     }else{
       const t=await res.text();
       console.error('[v13.55.5] PACKAGE UPSERT FAILED status:',res.status,'body:',t.slice(0,300));
+      globalThis._pkgSaveFailure={status:res.status,at:Date.now(),session:res.status===401||/no_session|session/i.test(t.slice(0,200))};
       pkg._pendingSync=true;
       const b=document.getElementById('savedBadge');
       if(b){b.textContent='⚠️ Package sync failed — do not refresh';b.style.color='#ef4444';b.style.display='inline';setTimeout(()=>{b.style.display='none';b.textContent='✓ saved';b.style.color='';},8000);}
@@ -2763,6 +2764,7 @@ async function savePackageToSupabase(pkg){
     }
   }catch(e){
     console.error('[v13.55.5] PACKAGE UPSERT network error:',e.message);
+    globalThis._pkgSaveFailure={status:0,at:Date.now(),session:false,network:true};
     pkg._pendingSync=true;
     return false;
   }
@@ -11171,7 +11173,9 @@ function _nextWaveResetPublishCalendar(){
 function _srvCadencePanel(engine,label,accent,current,startFn,stageFn){
   var h='<div class="card" data-engine-panel="'+engine+'" style="margin-bottom:12px;padding:20px">';
   h+='<div style="font-size:11px;font-weight:800;color:'+accent+';letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:14px">'+label+'</div>';
-  const next=current||(window.MMMCadence?window.MMMCadence.nextTask(D.tasks,engine):null);
+  const C=window.MMMCadence, ctx={now:new Date()};
+  const next=current||(C?C.nextActionable(D.tasks,engine,ctx):null);
+  const waiting=!next&&C?C.nextDeferred(D.tasks,engine,ctx):null;
   if(next){
     const fmt=window.MMMCadence?window.MMMCadence.formatOf(next):(next.isLong?'long':'short');
     const stage=typeof stageFn==='function'?stageFn(next.id):'generate';
@@ -11180,6 +11184,12 @@ function _srvCadencePanel(engine,label,accent,current,startFn,stageFn){
     h+='<div style="font-size:15px;font-weight:800;color:#fff;margin-bottom:4px">'+escHTML(next.name||label)+'</div>';
     h+='<div style="font-size:11px;color:var(--dim);margin-bottom:14px">'+(fmt==='mix'?'Mix (monthly)':fmt==='long'?'Long (weekly)':'Short (weekly)'+(window.MMMCadence&&window.MMMCadence.pairedLongId(next)!=null&&/^\d+$/.test(String(window.MMMCadence.pairedLongId(next)))?' · from Long #'+escHTML(String(window.MMMCadence.pairedLongId(next))):''))+'</div>';
     h+='<button onclick="openExec(\''+escHTML(String(next.id))+'\')" style="width:100%;padding:12px;background:var(--gold);border:none;border-radius:10px;color:#000;font-weight:800;font-size:13px;cursor:pointer;font-family:\'Syne\',sans-serif">Open task</button>';
+  } else if(waiting){
+    const wt=waiting.task, wf=C.formatOf(wt);
+    h+='<div data-idle-waiting style="font-size:12px;font-weight:800;color:#f59e0b;margin-bottom:6px">Idle — nothing is eligible now</div>';
+    h+='<div style="font-size:11px;color:var(--text);line-height:1.6;margin-bottom:4px">Next: '+escHTML((wf==='mix'?'Mix':wf==='long'?'Long':'Short')+' #'+wt.id)+' waits — '+escHTML(waiting.why||'a dependency')+(waiting.next?'. Eligible from '+escHTML(_srvWhen(waiting.next)):'')+'.</div>';
+    h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">A waiting task does not block other work. It becomes ready by itself.</div>';
+    h+='<button onclick="openExec(\''+escHTML(String(wt.id))+'\')" style="width:100%;padding:9px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--gold);font-weight:700;font-size:11px;cursor:pointer">View the waiting task</button>';
   } else {
     h+='<div style="font-size:12px;font-weight:800;color:#22c55e;margin-bottom:6px">Nothing due now</div>';
     h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Long and one Short each week, one Mix each month. MMMOS adds the next tasks automatically.</div>';
@@ -11661,12 +11671,52 @@ async function _srvEnsureMusicTasks(){
     return {created:added,reviewed:(d.reviewed||[]).length,skipped:d.skipped};
   }catch(e){return {created:0,error:String(e&&e.message||e)};}
 }
+// A Studio Mix task is closed by what YouTube reports for the Mix MMMOS recorded for its month (never by its title): live (private, scheduled or public) → done, with the video id kept.
+// A recorded video that YouTube no longer has is only reported ('removed'); the record is released by the CEO, never here. Closing is one way: a task is never reopened by this check.
+var _srvMixCheck={removed:{}};
+async function _srvReconcileMixTasks(){
+  if(!window.MMMCadence||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return 0;
+  const C=window.MMMCadence;
+  const open=(D.tasks||[]).filter(function(t){return t&&t.engine==='SRV English'&&C.formatOf(t)==='mix'&&!C.isTest(t)&&C.isOpen(t);});
+  if(!open.length)return 0;
+  try{
+    const r=await _publishAuthedFetch('/api/ops?action=srv_studio_v2_mix',{op:'verify_uploaded'});
+    const d=await r.json().catch(function(){return {};});
+    if(!r.ok||d.ok!==true||!Array.isArray(d.mixes))return 0;
+    let closed=0;
+    open.forEach(function(t){
+      const month=C.periodOf(t,'mix'), m=d.mixes.filter(function(x){return x.monthKey===month&&x.state!=='removed'&&x.state!=='other_channel';})[0];
+      if(m){t.status='done';t.completedAt=new Date().toISOString();t.updatedAt=t.completedAt;t.mixVideoId=m.videoId;t.mixReconciledFrom=m.mixId;closed++;delete _srvMixCheck.removed[month];return;}
+      const gone=d.mixes.filter(function(x){return x.monthKey===month&&x.state==='removed';})[0];
+      if(gone)_srvMixCheck.removed[month]=gone.videoId;
+    });
+    if(closed)saveData();
+    return closed;
+  }catch(e){return 0;}
+}
+function _srvMixNote(t){
+  const C=window.MMMCadence; if(!C||C.formatOf(t)!=='mix')return '';
+  const v=_srvMixCheck.removed[C.periodOf(t,'mix')];
+  return v?'its recorded video '+v+' is no longer on YouTube — the CEO releases the record, then the Mix is made again':'';
+}
+// The VA records when a Long goes public (or that it is public), so its Short becomes ready by itself. A recorded fact, never a guess: the VA reads it from YouTube Studio.
+function _srvRecordLongPublic(taskId,publicAtIso,videoId){
+  const C=window.MMMCadence; if(!C||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin')))return {ok:false,error:'not_allowed'};
+  const t=(D.tasks||[]).filter(function(x){return x&&C.CHANNELS.indexOf(x.engine)>=0&&String(x.id)===String(taskId)&&C.formatOf(x)==='long';});
+  if(t.length!==1)return {ok:false,error:'one_long_task_required'};
+  const at=Date.parse(publicAtIso); if(!isFinite(at))return {ok:false,error:'bad_date'};
+  if(videoId!=null&&!/^[A-Za-z0-9_-]{11}$/.test(String(videoId)))return {ok:false,error:'bad_video_id'};
+  t[0].publicAt=new Date(at).toISOString(); if(videoId)t[0].publicVideoId=String(videoId); if(at<=Date.now())t[0].publicConfirmed=true;
+  saveData(); if(typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
+  return {ok:true,taskId:String(taskId),publicAt:t[0].publicAt,publicConfirmed:!!t[0].publicConfirmed};
+}
 function _srvMusicQueueOnce(){
   if(_srvMusicQueueStarted||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return;
   _srvMusicQueueStarted=true;
   _srvEnsureMusicTasks().then(function(r){
     if(r.error){_srvMusicQueueStarted=false;console.warn('[music-queue] not checked:',r.error);return;}
     if((r.created||r.reviewed)&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
+    _srvReconcileMixTasks().then(function(n){if(typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null)&&(n||Object.keys(_srvMixCheck.removed).length))renderTab(currentTab);});
   });
 }
 function renderVAOperatorMode(tab){
@@ -11691,9 +11741,9 @@ function renderVAOperatorMode(tab){
   const _fFoc=vaFocusTaskId?farsiPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _eFoc=vaFocusTaskId?engPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _nwFoc=vaFocusTaskId?nwPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null; // v13.94.0
-  const _next=function(name){return window.MMMCadence?window.MMMCadence.nextTask(tasks,name):null;}; // the queue decides what is due
-  const farsiCurrent=_fFoc||_next('SRV Farsi')||farsiPending[0]||null;
-  const engCurrent=_eFoc||_next('SRV English')||engPending[0]||null;
+  const _next=function(name){return window.MMMCadence?window.MMMCadence.nextActionable(tasks,name,{now:new Date()}):null;}; // the queue decides what is due; a deferred task is never offered as work
+  const farsiCurrent=_fFoc||_next('SRV Farsi')||null;
+  const engCurrent=_eFoc||_next('SRV English')||null;
   // Phase 4.4B — vaFocusTaskId is in-memory only (let vaFocusTaskId=null at
   // module scope) and does not survive a page reload/new tab, at which point
   // this used to silently fall back to nwPending[0] -- the OLDEST non-done
@@ -11773,9 +11823,8 @@ function renderVAOperatorMode(tab){
       html+='<div style="font-size:12px;color:var(--dim)">All production businesses are paused.</div>';
       html+='</div>';
     }
-    // v15.7.0 — same Current Task + Operator Progress cards (VA context only; admin gets them from renderTasks)
+    // Operator Progress (VA context only; admin gets it from renderTasks). The queue and the business cards above are the way into every task.
     if(currentUser&&currentUser.id==='va'){
-      html+=(typeof renderCurrentTaskCard==='function')?renderCurrentTaskCard():'';
       html+=(typeof renderOperatorProgressCard==='function')?renderOperatorProgressCard():'';
     }
     html+='</div>';
@@ -13466,126 +13515,71 @@ function _srvQueueItemText(t){
   if(f==='long')return 'Long';
   return 'Short'+(of!=null&&/^\d+$/.test(String(of))?' of #'+of:'');
 }
-function _srvQueueState(t){
+function _srvQueueStage(t){
   const C=window.MMMCadence;
   if(C.formatOf(t)==='mix')return 'Mix builder';
-  const of=C.pairedLongId(t);
-  if(of!=null){const L=(D.tasks||[]).find(function(x){return x&&x.engine===t.engine&&String(x.id)===String(of);});if(L&&C.isOpen(L))return 'after its Long #'+of;}
   let s='';try{s=t.engine==='SRV Farsi'?_srvFarsiGetStage(t.id):_srvEnglishGetStage(t.id);}catch(_){}
   return s||'generate';
 }
-// The production queue of both music businesses, in the order it is worked.
+function _srvWhen(iso){try{return new Date(iso).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET';}catch(_){return '';}}
+// Where each task stands now: actionable, deferred (waiting on something that is not a fault) or blocked.
+function _srvQueueRows(){return window.MMMCadence?window.MMMCadence.ordered(D.tasks||[],{now:new Date()}):[];}
+// The production queue of both music businesses: the authoritative list of outstanding work.
 function renderMusicQueueCard(){
   if(!window.MMMCadence)return '';
-  const q=window.MMMCadence.queue(D.tasks||[]);
+  const rows=_srvQueueRows(), work=rows.filter(function(r){return r.state==='actionable';});
+  const tag={actionable:['READY','#22c55e'],deferred:['DEFERRED','#f59e0b'],blocked:['BLOCKED','#ef4444']};
   let h='<div class="card" data-music-queue style="margin-bottom:12px;padding:16px">'+
-    '<div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:10px">PRODUCTION QUEUE — worked from the top down</div>';
-  if(!q.length)h+='<div style="font-size:12px;color:var(--dim)">The queue is clear. MMMOS adds the next tasks automatically.</div>';
-  q.forEach(function(t,i){
-    h+='<div data-queue-engine="'+escHTML(t.engine)+'" data-queue-task="'+escHTML(String(t.id))+'" style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">'+
-      '<span style="min-width:20px;font-size:11px;font-weight:800;color:'+(i===0?'var(--gold)':'var(--dim)')+'">'+(i+1)+'</span>'+
-      '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:700;color:var(--text)">'+escHTML(_srvBusinessLabel(t.engine)+' · '+_srvQueueItemText(t))+'</div>'+
-      '<div style="font-size:10px;color:var(--dim)">#'+escHTML(String(t.id))+' · '+escHTML(_srvQueueState(t))+'</div></div>'+
-      '<button type="button" onclick="openExec(\''+escHTML(String(t.id))+'\')" style="padding:6px 12px;background:'+(i===0?'var(--gold)':'rgba(201,168,76,0.10)')+';border:1px solid rgba(201,168,76,0.35);border-radius:8px;color:'+(i===0?'#000':'var(--gold)')+';font-weight:800;font-size:11px;cursor:pointer;font-family:\'Syne\',sans-serif">Open</button></div>';
+    '<div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:10px">PRODUCTION QUEUE — ready work first, deferred work waits without blocking</div>';
+  if(!rows.length)h+='<div style="font-size:12px;color:var(--dim)">No outstanding tasks. MMMOS adds the next tasks automatically.</div>';
+  else if(!work.length)h+='<div data-queue-empty style="font-size:12px;font-weight:700;color:#f59e0b;margin-bottom:6px">No task is eligible now. Everything outstanding is waiting, as listed below.</div>';
+  rows.forEach(function(r,i){
+    const t=r.task, tg=tag[r.state], first=r.state==='actionable'&&work[0]===r;
+    const note=_srvMixNote(t);
+    const detail='#'+String(t.id)+' · '+_srvQueueStage(t)+(r.state==='actionable'?'':' · '+(r.why||'waiting'))+(r.next?' · eligible from '+_srvWhen(r.next):'')+(note?' · '+note:'');
+    h+='<div data-queue-engine="'+escHTML(t.engine)+'" data-queue-task="'+escHTML(String(t.id))+'" data-queue-state="'+r.state+'" style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)'+(r.state==='deferred'?';opacity:.82':'')+'">'+
+      '<span style="min-width:20px;font-size:11px;font-weight:800;color:'+(first?'var(--gold)':'var(--dim)')+'">'+(i+1)+'</span>'+
+      '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:700;color:var(--text)">'+escHTML(_srvBusinessLabel(t.engine)+' · '+_srvQueueItemText(t))+' <span style="font-size:9px;font-weight:800;letter-spacing:1px;color:'+tg[1]+';border:1px solid '+tg[1]+';border-radius:4px;padding:0 5px">'+tg[0]+'</span></div>'+
+      '<div style="font-size:10px;color:var(--dim)">'+escHTML(detail)+'</div></div>'+
+      '<button type="button" onclick="openExec(\''+escHTML(String(t.id))+'\')" style="padding:6px 12px;background:'+(first?'var(--gold)':'rgba(201,168,76,0.10)')+';border:1px solid rgba(201,168,76,0.35);border-radius:8px;color:'+(first?'#000':'var(--gold)')+';font-weight:800;font-size:11px;cursor:pointer;font-family:\'Syne\',sans-serif">'+(r.state==='actionable'?'Open':'View')+'</button></div>';
   });
-  h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-top:10px">MMMOS adds each week\'s Long and Short for both businesses and one Mix a month. The VA Agent chooses publishing dates and times and schedules in YouTube Studio.</div></div>';
+  h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-top:10px">MMMOS adds each week\'s Long and Short for both businesses and one Mix a month. A Short waits until its Long is public. The VA Agent chooses publishing dates and times and schedules in YouTube Studio.</div></div>';
   return h;
 }
 
-// v13.69.46 — Focused Tasks-tab cards. Each answers exactly one question per Mansoor's "one question per card" rule.
-// Current Task — answers "what specific task am I executing right now?".
-function renderCurrentTaskCard(){
-  const tasks = Array.isArray(D.tasks) ? D.tasks : [];
-  const TERMINAL = new Set(['done','uploaded','verified']);
-  // Prefer task explicitly in progress, else the highest-priority queued task (lowest .priority number wins).
-  const inProgress = tasks.find(t => t && !TERMINAL.has(String(t.status||'').toLowerCase()) && (t.status==='in_progress' || t.status==='executing'));
-  const ranked = tasks
-    .filter(t => t && !TERMINAL.has(String(t.status||'').toLowerCase()))
-    .sort((a,b) => (Number(a.priority)||5) - (Number(b.priority)||5));
-  const queued = window.MMMCadence ? (window.MMMCadence.queue(tasks)[0] || null) : null;
-  const target = inProgress || queued || ranked[0] || null;
-  if(!target){
-    return `<div class="card" style="margin-top:16px">
-      <div class="card-title">Current Task</div>
-      <div style="font-size:12px;color:var(--dim);padding:8px 0">No active task. The production queue fills automatically.</div>
-    </div>`;
-  }
-  const engine = target.engine || '—';
-  const eIcon = (Array.isArray(ENGINES_CONFIG) ? (ENGINES_CONFIG.find(e => _engineNameMatches(target.engine, e.name))||{}).icon : '') || '';
-  const status = String(target.status||'open').toLowerCase();
-  const stateLabel = inProgress ? 'IN PROGRESS' : 'NEXT UP';
-  const stateColor = inProgress ? '#22c55e' : '#c9a84c';
-  // v16.68.1 — SRV Farsi display clarity: this card previously showed target.name verbatim for
-  // every engine, which for SRV Farsi baked in a combined "SRV Farsi — Duet — Romantic · Long"
-  // string at task-creation time. Narrow branch for SRV Farsi only (isSrvFarsiTask) — every
-  // other engine's name/title rendering below is byte-identical to before.
-  const isSrvFarsiTask = typeof _srvFarsiHasLifecycle==='function' && _srvFarsiHasLifecycle(target);
-  let name, farsiMoodLine = '';
-  if(isSrvFarsiTask){
-    const _ctFormat = target.contentType || (target.contentFormat==='long'?'Long':target.contentFormat==='short'?'Short':'');
-    name = escHTML('SRV Farsi'+(_ctFormat?' · '+_ctFormat:''));
-    farsiMoodLine = 'Female · Persian Deep House';
-  }else{
-    name = escHTML(String(target.name || target.title || '(untitled)'));
-  }
-  return `<div class="card" style="margin-top:16px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <div class="card-title" style="margin-bottom:0">Current Task</div>
-      <span style="font-size:10px;font-weight:800;color:${stateColor};letter-spacing:1px;padding:3px 8px;background:${inProgress?'rgba(34,197,94,0.10)':'rgba(201,168,76,0.10)'};border:1px solid ${inProgress?'rgba(34,197,94,0.40)':'rgba(201,168,76,0.40)'};border-radius:5px;font-family:'JetBrains Mono',monospace">${stateLabel}</span>
-    </div>
-    <div style="font-size:14px;font-weight:700;color:#fff;margin-bottom:4px">${eIcon} ${name}</div>
-    ${farsiMoodLine?`<div style="font-size:11px;color:var(--dim);margin-bottom:4px;font-family:'JetBrains Mono',monospace">${farsiMoodLine}</div>`:''}
-    <div style="font-size:11px;color:var(--dim);margin-bottom:12px;font-family:'JetBrains Mono',monospace">${escHTML(engine)} · status: ${escHTML(status)}${target.priority?(' · P'+target.priority):''}${target.day?(' · '+target.day):''}</div>
-    <button onclick="openExec('${escHTML(String(target.id))}')" style="padding:9px 16px;background:rgba(201,168,76,0.18);border:1px solid rgba(201,168,76,0.45);border-radius:8px;color:#c9a84c;font-weight:800;font-size:12px;cursor:pointer;font-family:Syne,sans-serif">Open Exec Mode →</button>
-  </div>`;
-}
-// Operator Progress — answers "how am I trending right now?".
-function renderOperatorProgressCard(){
-  const tasks = Array.isArray(D.tasks) ? D.tasks : [];
-  const TERMINAL = new Set(['done','uploaded','verified']);
-  // Today's count from updatedAt/generatedAt timestamps falling in current local day.
-  const startOfDay = new Date(); startOfDay.setHours(0,0,0,0);
-  const startMs = startOfDay.getTime();
-  const startOfWeek = new Date(startOfDay); const dow = startOfWeek.getDay(); // 0=Sun
-  const daysFromMonday = (dow + 6) % 7;
-  startOfWeek.setDate(startOfWeek.getDate() - daysFromMonday);
-  const weekStartMs = startOfWeek.getTime();
-  let doneToday = 0, doneThisWeek = 0;
-  for(const t of tasks){
-    if(!t || !TERMINAL.has(String(t.status||'').toLowerCase())) continue;
-    const ts = new Date(t.updatedAt || t.completedAt || t.generatedAt || 0).getTime();
-    if(ts >= startMs) doneToday++;
-    if(ts >= weekStartMs) doneThisWeek++;
-  }
-  const activeThisWeek = tasks.filter(t => t && !TERMINAL.has(String(t.status||'').toLowerCase())).length;
-  // Weekly capacity = sum of ENGINES_CONFIG.weeklyCapacity for non-paused engines.
-  let weeklyCap = 0;
-  if(Array.isArray(ENGINES_CONFIG)){
-    for(const e of ENGINES_CONFIG){
-      const paused = (typeof _isEnginePaused==='function') ? _isEnginePaused(e.name) : false;
-      if(paused) continue;
-      weeklyCap += (typeof e.weeklyCapacity==='number' && e.weeklyCapacity>0) ? e.weeklyCapacity : 1;
+// v13.69.46 — Focused Tasks-tab cards. (The Current Task / Next Up / Open Exec Mode card was removed 2026-12-06: the Production Queue and the business cards are the way into each task.)
+// Operator Progress — answers "how am I trending right now?". Counts UNIQUE music production tasks (one count per task id; cancelled, retired and test tasks never count);
+// deferred tasks are shown apart from ready work. Completion time is the task's own completedAt, else its last update.
+function _srvProgressNumbers(tasks,now){
+  const C=window.MMMCadence, seen={}, out={doneToday:0,doneWeek:0,planWeek:0,ready:0,deferred:0,blocked:0};
+  const startDay=new Date(now); startDay.setHours(0,0,0,0);
+  const week=C.weekKey(now);
+  (tasks||[]).forEach(function(t){
+    if(!t||C.CHANNELS.indexOf(t.engine)<0||C.isTest(t)||C.isCancelled(t))return;
+    const id=t.engine+'#'+t.id; if(seen[id])return; seen[id]=1;
+    const f=C.formatOf(t), done=!C.isOpen(t);
+    if(done){
+      const ts=new Date(t.completedAt||t.updatedAt||0).getTime();
+      if(ts>=startDay.getTime())out.doneToday++;
     }
-  }
-  const weeklyPct = weeklyCap>0 ? Math.min(100, Math.round((doneThisWeek/weeklyCap)*100)) : 0;
-  return `<div class="card" style="margin-top:16px">
-    <div class="card-title">Operator Progress</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:8px">
-      <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:8px;padding:10px;text-align:center">
-        <div style="font-size:20px;font-weight:800;color:${doneToday>0?'#22c55e':'var(--text)'}">${doneToday}</div>
-        <div style="font-size:9px;color:var(--dim);letter-spacing:1px;margin-top:2px">DONE TODAY</div>
-      </div>
-      <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:8px;padding:10px;text-align:center">
-        <div style="font-size:20px;font-weight:800;color:#c9a84c">${doneThisWeek}/${weeklyCap||'—'}</div>
-        <div style="font-size:9px;color:var(--dim);letter-spacing:1px;margin-top:2px">WEEK · ${weeklyPct}%</div>
-      </div>
-      <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:8px;padding:10px;text-align:center">
-        <div style="font-size:20px;font-weight:800;color:${activeThisWeek>0?'#c9a84c':'var(--dim)'}">${activeThisWeek}</div>
-        <div style="font-size:9px;color:var(--dim);letter-spacing:1px;margin-top:2px">QUEUED</div>
-      </div>
-    </div>
-    <div style="background:rgba(0,0,0,0.3);height:6px;border-radius:3px;overflow:hidden;margin-top:10px"><div style="width:${weeklyPct}%;height:100%;background:linear-gradient(90deg,#c9a84c,#22c55e);transition:width 0.4s"></div></div>
-  </div>`;
+    if(f!=='mix'&&C.cycleOf(t)===week){out.planWeek++;if(done)out.doneWeek++;}
+  });
+  C.ordered(tasks||[],{now:now}).forEach(function(r){out[r.state==='actionable'?'ready':r.state]++;});
+  return out;
+}
+function renderOperatorProgressCard(){
+  if(!window.MMMCadence)return '';
+  const n=_srvProgressNumbers(Array.isArray(D.tasks)?D.tasks:[],new Date());
+  const pct=n.planWeek>0?Math.min(100,Math.round((n.doneWeek/n.planWeek)*100)):0;
+  const cell=function(v,label,col){return '<div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:8px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800;color:'+col+'">'+v+'</div><div style="font-size:9px;color:var(--dim);letter-spacing:1px;margin-top:2px">'+label+'</div></div>';};
+  return '<div class="card" data-operator-progress style="margin-top:16px"><div class="card-title">Operator Progress</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px">'+
+    cell(n.doneToday,'DONE TODAY',n.doneToday>0?'#22c55e':'var(--text)')+
+    cell(n.doneWeek+'/'+(n.planWeek||'—'),'WEEK · '+pct+'%','#c9a84c')+
+    cell(n.ready,'READY',n.ready>0?'#c9a84c':'var(--dim)')+
+    cell(n.deferred,'DEFERRED',n.deferred>0?'#f59e0b':'var(--dim)')+'</div>'+
+    '<div style="background:rgba(0,0,0,0.3);height:6px;border-radius:3px;overflow:hidden;margin-top:10px"><div style="width:'+pct+'%;height:100%;background:linear-gradient(90deg,#c9a84c,#22c55e);transition:width 0.4s"></div></div>'+
+    '<div style="font-size:10px;color:var(--dim);margin-top:8px">Week = the unique Long and Short tasks of this week\'s cycle, done of planned; a Mix is counted in Done Today only. Deferred tasks wait on a dependency and are not ready work.</div></div>';
 }
 
 // v15.20.2 — Quick Generate fix (Engineering Task 1c0e3090 fix-forward). Root cause of "task
@@ -13675,7 +13669,6 @@ function renderTasks(){
   // New focused cards: Current Task + Operator Progress.
   return renderVAOperatorMode('tasks') + `
   <div style="margin-top:20px">
-  ${renderCurrentTaskCard()}
   ${renderOperatorProgressCard()}
   </div>
   ${isAdmin?_srvMaintenanceHtml():''}`;
@@ -18450,6 +18443,8 @@ function _srvfReviewHtml(task,pkg,taskId){
   if(!pkg)return '<div style="color:var(--dim);font-size:12px;padding:10px">No song yet — go back to Generate.</div>'+
     '<button type="button" onclick="_srvFarsiSetStage(\''+taskId+'\',\'generate\');_srvfRefresh(\''+taskId+'\')" style="'+SRVF_BTN_QUIET+'">← Back to Generate</button>';
   const pid=escHTML(String(pkg.id)), short=_srvFarsiIsShortFromLong(pkg);
+  if(_srvPkgBase[String(pkg.id)]===undefined)_srvPkgBase[String(pkg.id)]=String(pkg.srvEditedAt||'');
+  const _stash=_srvfStash(String(pkg.id));
   const meta=_srvFarsiPublishMeta(pkg,!short);
   const fields=short?'<div style="font-size:11px;color:var(--dim);line-height:1.6">This Short uses the song of its Long: title, lyrics and audio are not edited here.</div>':SRVF_FIELDS.map(function(f){return _srvfFieldHtml(pkg,f);}).join('');
   return fields+
@@ -18458,6 +18453,7 @@ function _srvfReviewHtml(task,pkg,taskId){
     '<textarea id="srvf_'+pid+'_description" dir="auto" rows="10" data-default="'+escHTML(meta.description).replace(/"/g,'&quot;')+'" style="'+SRVF_INPUT+';line-height:1.6">'+escHTML(meta.description)+'</textarea>'+
     '<div style="'+SRVF_LABEL+'">TAGS</div><div dir="auto" style="font-size:11px;color:var(--dim)">'+escHTML(meta.tags.join(' · '))+'</div>'+
     (short?'':_srvfChecksHtml(pkg))+
+    (_stash?'<div data-srvf-stash style="font-size:11px;margin-top:8px;color:#f59e0b">Unsaved edits from '+escHTML(new Date(_stash.at).toLocaleString())+' were kept on this device. <button type="button" onclick="_srvfRestoreStash(\''+taskId+'\',\''+pid+'\')" style="'+SRVF_BTN_QUIET+';display:inline;width:auto;padding:4px 10px">Put them back</button></div>':'')+
     '<div id="srvf-rev-st-'+pid+'" role="status" style="font-size:11px;margin-top:8px"></div>'+
     '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">'+
     '<button type="button" onclick="_srvFarsiApprovePackage(\''+taskId+'\')" style="'+SRVF_BTN_MAIN+'">Save and go to Build</button>'+
@@ -18467,7 +18463,29 @@ function _srvfReviewHtml(task,pkg,taskId){
 }
 // Applies the edited fields. Text that was derived from an old value is dropped with it: a new title or new lyrics can never
 // keep an old video, thumbnail, hand-written description or listening approval.
+// Persian title face (CEO order 2026-12-06 §15). Nastaliq stacks the letters of a word diagonally; a word with a non-joining letter in the middle (e.g. «دوستیم») then breaks into
+// two pieces, the second dropped well below the first, which reads as a stray space. Measured on the real font: ordinary words stack to about 1.0-1.9 times the font size, the
+// breaking ones 2.1 and more. A title with such a word is drawn in the horizontal Persian face (Vazirmatn) instead; every other title keeps the approved Nastaliq.
+const SRVF_NASTALIQ_MAX_STACK=2.1;
+const _srvfFaceCache={};
+function _srvfTitleFace(ctx,text){
+  const key=String(text||'');
+  if(_srvfFaceCache[key])return _srvfFaceCache[key];
+  let fontsReady=true; try{fontsReady=document.fonts.check("600 100px 'Noto Nastaliq Urdu'",key);}catch(_){}
+  ctx.save(); ctx.direction='rtl'; ctx.font="600 100px 'Noto Nastaliq Urdu', serif";
+  let worst=0,word='';
+  key.split(/\s+/).filter(Boolean).forEach(function(w){const m=ctx.measureText(w);const r=((m.actualBoundingBoxAscent||0)+(m.actualBoundingBoxDescent||0))/100;if(r>worst){worst=r;word=w;}});
+  ctx.restore();
+  const face={face:worst>SRVF_NASTALIQ_MAX_STACK?'naskh':'nastaliq',worstStack:+worst.toFixed(2),word:word};
+  if(fontsReady)_srvfFaceCache[key]=face;   // never remember a measurement made before the font was there
+  window._srvfLastTitleFace=face;
+  return face;
+}
+window._srvfTitleFace=_srvfTitleFace;
+// Persian text is stored in one spelling: Persian ی and ک (not the Arabic ي and ك), no tatweel, no zero-width marks other than the half space (ZWNJ) a writer put between words, single spaces.
+function _srvfNormalizePersian(t){return String(t==null?'':t).normalize('NFC').replace(/\u064A/g,'\u06CC').replace(/\u0649/g,'\u06CC').replace(/\u0643/g,'\u06A9').replace(/\u0640/g,'').replace(/[\u200B\u200D\u200E\u200F\u2066-\u2069\uFEFF]/g,'').replace(/[ \t\u00A0]+/g,' ');}
 function _srvfApplyEdits(pkg,values){
+  ['title','hook'].forEach(function(k){if(values[k]!=null)values[k]=_srvfNormalizePersian(values[k]);});
   const before={title:pkg.title||'',titleFinglish:pkg.titleFinglish||'',lyrics:pkg.lyrics||'',sunoPrompt:pkg.sunoPrompt||'',hook:pkg.hook||''};
   Object.keys(values).forEach(function(k){if(k!=='description')pkg[k]=String(values[k]).replace(/\r\n/g,'\n').trim();});
   if(values.titleFinglish!=null)pkg.titleFinglish=window.SRVF.srvfFinglish(pkg.titleFinglish);
@@ -18490,24 +18508,63 @@ function _srvfApplyEdits(pkg,values){
   }
   return changed;
 }
+// Save integrity (CEO order 2026-12-06): "✓ Saved" appears only when the server is read back and holds exactly what was typed. A save that fails because the session ended or the
+// connection dropped says so, keeps the edits (on screen and in a draft on this device) and never overwrites a newer copy saved from somewhere else.
+var _srvPkgBase={};   // package id -> the srvEditedAt this tab last knew the server to hold ('' = never edited)
+var SRVF_VERIFY_KEYS=['title','titleFinglish','hook','lyrics','sunoPrompt','srvDescriptionEdit'];
+async function _srvfReadServerPackage(id){
+  try{
+    const r=await fetch(SUPABASE_URL+'/rest/v1/packages?package_id=eq.'+encodeURIComponent(id)+'&select=full_package&limit=1',{signal:AbortSignal.timeout(20000),headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Cache-Control':'no-cache'}});
+    if(!r.ok)return {ok:false,status:r.status};
+    const rows=await r.json(); const row=Array.isArray(rows)?rows[0]:null; if(!row)return {ok:true,pkg:null};
+    return {ok:true,pkg:JSON.parse(row.full_package)};
+  }catch(e){return {ok:false,status:0,error:String(e&&e.message||e)};}
+}
+function _srvfSaveFailText(r){
+  const f=globalThis._pkgSaveFailure||{};
+  if(r&&r.status===401||f.session)return '⚠ NOT SAVED — your session ended. Sign in again, then press Save changes. Your edits are kept on this page and on this device.';
+  if(r&&r.status===0||f.network)return '⚠ NOT SAVED — no connection to the server. Your edits are kept; press Save changes when the connection is back.';
+  return '⚠ NOT SAVED'+(f.status?' (server answered '+f.status+')':'')+' — your edits are kept; try again.';
+}
+function _srvfStashEdits(pid,values){try{localStorage.setItem('mmm_unsaved_pkg_'+pid,JSON.stringify({at:new Date().toISOString(),values:values}));}catch(e){}}
+function _srvfClearStash(pid){try{localStorage.removeItem('mmm_unsaved_pkg_'+pid);}catch(e){}}
+function _srvfStash(pid){try{const v=JSON.parse(localStorage.getItem('mmm_unsaved_pkg_'+pid)||'null');return v&&v.values?v:null;}catch(e){return null;}}
+function _srvfRestoreStash(taskId,pid){
+  const st=_srvfStash(pid); if(!st)return;
+  Object.keys(st.values).forEach(function(k){const el=document.getElementById('srvf_'+pid+'_'+k);if(el)el.value=st.values[k];});
+  _srvfMsg('srvf-rev-st-'+pid,'Your unsaved edits from '+new Date(st.at).toLocaleString()+' are back in the fields. Press Save changes.','#f59e0b');
+}
 async function _srvFarsiSaveReview(taskId){
   const task=_srvFarsiTaskById(taskId), pkg=task&&_srvFarsiPkgForTask(task);
   if(!pkg)return false;
   if(_srvfPublished(pkg)){alert('This video is already uploaded — its package is not edited.');return false;}
+  const pid=String(pkg.id), msgId='srvf-rev-st-'+pid;
   const values={};
   SRVF_FIELDS.map(function(f){return f[0];}).concat(['description']).forEach(function(k){
     const el=document.getElementById('srvf_'+pkg.id+'_'+k); if(el&&!(_srvFarsiIsShortFromLong(pkg)&&k!=='description'))values[k]=el.value;
   });
+  // 1. nothing is applied or written if a newer copy exists on the server (another tab or person saved it since this page read it)
+  if(_srvPkgBase[pid]!==undefined){
+    _srvfMsg(msgId,'Checking the saved copy…','var(--dim)');
+    const cur=await _srvfReadServerPackage(pid);
+    if(!cur.ok){_srvfStashEdits(pid,values);_srvfMsg(msgId,_srvfSaveFailText({status:cur.status}),'#ef4444');return false;}
+    if(cur.pkg&&String(cur.pkg.srvEditedAt||'')!==_srvPkgBase[pid]){_srvfStashEdits(pid,values);_srvfMsg(msgId,'⚠ NOT SAVED — this song was changed somewhere else after this page opened it. Nothing was overwritten. Reload the page to see the newer text, then redo your edit (it is kept on this device).','#ef4444');return false;}
+  }
   const changed=_srvfApplyEdits(pkg,values);
   if(!_srvFarsiIsShortFromLong(pkg)){const c=window.SRVF.srvfCheckPackage(pkg);pkg.srvChecks={at:new Date().toISOString(),errors:c.errors,warnings:c.warnings};}
   pkg.srvEditedAt=new Date().toISOString(); pkg.srvEditedBy=(currentUser&&currentUser.id)||'unknown';
-  let ok=true, why='';
-  try{ok=(await savePackageToSupabase(pkg))!==false;}catch(e){ok=false;why=String(e&&e.message||e);}
+  let ok=true;
+  try{ok=(await savePackageToSupabase(pkg))===true;}catch(e){ok=false;}
+  if(!ok){_srvfStashEdits(pid,values);_srvfMsg(msgId,_srvfSaveFailText(),'#ef4444');if(typeof saveAppState==='function')saveAppState();return false;}
+  // 2. read the server back: only what it really holds is reported as saved
+  const back=await _srvfReadServerPackage(pid);
+  const same=back.ok&&back.pkg&&SRVF_VERIFY_KEYS.every(function(k){return String(back.pkg[k]||'')===String(pkg[k]||'');})&&String(back.pkg.srvEditedAt||'')===String(pkg.srvEditedAt||'');
+  if(!same){pkg._pendingSync=true;_srvfStashEdits(pid,values);_srvfMsg(msgId,back.ok?'⚠ NOT CONFIRMED — the server does not hold the text just saved. Your edits are kept; do not build until Save changes confirms.':_srvfSaveFailText({status:back.status}),'#ef4444');return false;}
+  _srvPkgBase[pid]=String(pkg.srvEditedAt||''); _srvfClearStash(pid);
   if(typeof saveAppState==='function')saveAppState();
-  if(ok&&changed.indexOf('title')>=0){try{await saveMemoryItem('title',pkg.title,'srv_farsi');}catch(_){}}
-  if(!ok){_srvfMsg('srvf-rev-st-'+pkg.id,'⚠ Not saved'+(why?': '+why:''),'#ef4444');return false;}
+  if(changed.indexOf('title')>=0){try{await saveMemoryItem('title',pkg.title,'srv_farsi');}catch(_){}}
   _srvfRefresh(taskId);
-  _srvfMsg('srvf-rev-st-'+pkg.id,'✓ Saved','#22c55e');
+  _srvfMsg(msgId,'✓ Saved and verified on the server','#22c55e');
   return true;
 }
 async function _srvFarsiApprovePackage(taskId){
@@ -21648,7 +21705,8 @@ async function _srvRenderVideo(opts){
     const longZoom=_live?_srvFarsiLongZoom(t):1; // the cover/thumbnail frame keeps the unzoomed artwork
     const sweep=undefined;
     const _rawTitle=(title||hookText||'').replace(/\s*[|·—–].*$/,'').replace(/\s+(?:Emotional|Romantic|Happy)\b.*/i,'').trim();
-    const _titleFontStr=function(px){ return `600 ${px}px 'Noto Nastaliq Urdu', serif`; };
+    const _titleFace=_srvfTitleFace(ctx,_rawTitle);
+    const _titleFontStr=function(px){ return _titleFace.face==='naskh'?`800 ${Math.round(px*0.86)}px 'Vazirmatn', sans-serif`:`600 ${px}px 'Noto Nastaliq Urdu', serif`; };
     if(!isShort){
       // ── LONG (CEO orders 2026-11-30 and 2026-12-04, Silk Road Voices benchmark): one artwork for the whole song with a slow
       // push-in and drifting snow; large Persian title on the side opposite the face; small spaced Latin title and channel
