@@ -1,0 +1,33 @@
+// Rendered-file analysis for the Silk Road Mix (CEO order 2026-12-06 §8, §16): the app's own real-time renderer records a Mix of synthetic songs in a real browser, then the FILE is read with
+// ffprobe/ffmpeg: frame cadence per 10 s (is the animation smooth for the whole duration?), longest freeze, audio level at every chapter switch, and the timeline the video and description share.
+//   PUPPETEER_CORE=<dir> CHROME_PATH=<chrome> node render-analysis.mjs <outDir> [songs=3] [baseSec=70]
+import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process';
+import { makeSong } from './make-songs.mjs';
+const require = createRequire(process.env.PUPPETEER_CORE + '/'); const pp = require('puppeteer-core');
+const out = path.resolve(process.argv[2] || './mix-render'); const COUNT = Number(process.argv[3] || 3), BASE = Number(process.argv[4] || 70), BG = process.argv[5] || 'night-gold', HIDE = process.argv[6] === 'hide', MOD = process.argv[7] || 'render.mjs';   // HIDE: put the render tab in the background 20 s in (another tab in front), as when the VA switches windows; MOD: which renderer file   // BG: a background id (ice = snow, night-gold) or 'cover' (a blurred cover image behind the scene, the most expensive one) fs.mkdirSync(path.join(out, 'songs'), { recursive: true });
+fs.mkdirSync(path.join(out, 'songs'), { recursive: true });
+for (let i = 0; i < COUNT; i++) { const f = path.join(out, 'songs', `song-${i}.wav`); if (!fs.existsSync(f)) fs.writeFileSync(f, makeSong(i, BASE + 3 * i)); }
+const pub = fs.realpathSync(new URL('../../../public', import.meta.url).pathname); const titles = JSON.parse(fs.readFileSync(new URL('./sample-titles.json', import.meta.url), 'utf8'));
+const MIME = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.html': 'text/html', '.wav': 'audio/wav', '.json': 'application/json' };
+const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]); const f = u.startsWith('/songs/') ? path.join(out, u) : path.join(pub, u === '/' ? 'about.html' : u); if (!f.startsWith(out) && !f.startsWith(pub) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', MIME[path.extname(f)] || 'application/octet-stream'); fs.createReadStream(f).pipe(r); });
+await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const origin = 'http://127.0.0.1:' + srv.address().port;
+const b = await pp.launch({ executablePath: process.env.CHROME_PATH, headless: 'new', protocolTimeout: 1800000, args: ['--autoplay-policy=no-user-gesture-required'] }); const p = await b.newPage(); await p.setViewport({ width: 1280, height: 800 });
+p.on('pageerror', (e) => console.log('pageerror', e.message)); await p.goto(origin + '/'); const fd = fs.openSync(path.join(out, 'mix.webm'), 'w'); await p.exposeFunction('__sink', (b64) => { fs.writeSync(fd, Buffer.from(b64, 'base64')); return true; });
+const t0 = Date.now(); if (HIDE) setTimeout(async () => { const q = await b.newPage(); await q.goto(origin + '/about.html'); await q.bringToFront(); console.log('tab hidden:', await p.evaluate(() => document.visibilityState)); }, 20000);
+const res = await p.evaluate(async (n, titles, base, bg, mod) => {
+  const R = await import('/srv-farsi-mix/' + mod);
+  const tracks = Array.from({ length: n }, (_, i) => ({ pkgId: 'pkg_' + i, title: titles[i].title, finglish: titles[i].finglish, youtubeVideoId: 'vid' + String(i).padStart(8, '0'), artist: 'female', durationSec: base + 3 * i, sourceUrl: '/songs/song-' + i + '.wav', audioSource: 'original' }));
+  const analysis = {}; for (const t of tracks) analysis[t.pkgId] = await R.analyseSong(t);
+  const tl = R.timelineFrom(tracks, analysis); const canvas = document.createElement('canvas');
+  const r = await R.renderFarsiMix({ tracks, analysis, tl, mix: { title: 'Top Persian | گلچین فارسی', titleLatin: 'Top Persian Female Mix', titleFa: 'گلچین فارسی', category: 'female', mood: '', background: bg === 'cover' ? 'ice' : bg }, covers: Object.fromEntries(tracks.map((t, i) => [t.pkgId, { src: '/assets/avatars/' + ['SRV_Face_01_GoldenField.png', 'SRV_Face_03_WindowNight.png', 'SRV_Face_05_AutumnPark.png'][i % 3], focus: { fx: 0.5, fy: 0.4, fw: 0.2 } }])), bgCoverSrc: bg === 'cover' ? '/assets/avatars/SRV_Face_01_GoldenField.png' : null, canvas, previewSample: false });
+  const buf = new Uint8Array(await r.blob.arrayBuffer()); for (let o = 0; o < buf.length; o += 3 << 20) { let s = ''; const c = buf.subarray(o, o + (3 << 20)); for (let k = 0; k < c.length; k += 8192) s += String.fromCharCode.apply(null, c.subarray(k, k + 8192)); await window.__sink(btoa(s)); }
+  return { stats: r.stats, items: tl.items.map((x) => ({ title: x.title, chapterSec: x.chapterSec, startSec: x.startSec, switchAtSec: x.switchAtSec, endSec: x.endSec, timestamp: x.timestamp })), totalSec: tl.totalSec };
+}, COUNT, titles, BASE, BG, MOD);
+fs.closeSync(fd); await b.close(); srv.close(); const wall = (Date.now() - t0) / 1000;
+const file = path.join(out, 'mix.webm'); const sh = (c, a) => spawnSync(c, a, { encoding: 'utf8', maxBuffer: 1 << 28 });
+const pts = sh('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', file]).stdout.trim().split('\n').map(Number).filter((x) => isFinite(x)).sort((a, c) => a - c);
+const gaps = pts.slice(1).map((x, i) => x - pts[i]); const win = {}; pts.forEach((t) => { const k = Math.floor(t / 10) * 10; win[k] = (win[k] || 0) + 1; });
+const perWin = Object.keys(win).map(Number).sort((a, c) => a - c).map((k) => ({ from: k, fps: +(win[k] / 10).toFixed(2) }));
+const dur = Number(JSON.parse(sh('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', file]).stdout || '{}').format?.duration) || pts[pts.length - 1];
+const report = { wallSec: +wall.toFixed(1), videoSec: +dur.toFixed(2), timelineSec: res.totalSec, frames: pts.length, meanFps: +(pts.length / (pts[pts.length - 1] - pts[0])).toFixed(2), longestGapSec: +Math.max(...gaps).toFixed(3), gapsOver250ms: gaps.filter((g) => g > 0.25).length, gapsOver100ms: gaps.filter((g) => g > 0.1).length, slowFrames: res.stats.slowFrames, perTenSeconds: perWin, items: res.items, background: BG, hidden: HIDE, renderer: MOD, longestFrameGapMs: res.stats.longestFrameGapMs };
+fs.writeFileSync(path.join(out, 'render-analysis.json'), JSON.stringify(report, null, 1)); console.log(JSON.stringify({ ...report, perTenSeconds: perWin.map((w) => w.from + 's:' + w.fps).join(' ') }, null, 1));
