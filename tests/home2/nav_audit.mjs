@@ -35,7 +35,7 @@ try {
   // ---- 1 sidebar: every item opens its own section, highlights itself, shows no filler or retired content
   const side = await p.evaluate(() => [...document.querySelectorAll('#h2Side button')].map((b) => ({ id: b.getAttribute('data-h2'), label: b.innerText })));
   check('sidebar has exactly the nine sections in order (Brain retired; Investment added; SRV English displays as SRV Studio)', JSON.stringify(side.map((s) => s.label)) === JSON.stringify(['Home', 'Silk Road Voices', 'SRV Studio', 'Investment', 'Analytics', 'Finance', 'Engineering', 'Integrations', 'Access / Settings']), side.map((s) => s.label).join(' | '));
-  const expect = { home: /Your businesses/i, 'biz:SRV Farsi': /Silk Road Voices/, 'biz:SRV English': /SRV Studio/, invest: /Investment/, analytics: /YOUTUBE ANALYTICS/i, finance: /Income|Expenses|Debt/i, engineering: /Engineering|Brain/i, integrations: /YouTube|Integration/i, settings: /Profile|PIN|Settings/i };
+  const expect = { home: /Business Decision Center/i, 'biz:SRV Farsi': /Silk Road Voices/, 'biz:SRV English': /SRV Studio/, invest: /Investment/, analytics: /YOUTUBE ANALYTICS/i, finance: /Income|Expenses|Debt/i, engineering: /Engineering|Brain/i, integrations: /YouTube|Integration/i, settings: /Profile|PIN|Settings/i };
   for (const s of side) {
     await clickSel(p, `#h2Side button[data-h2="${s.id}"]`); const t = await text(p), h = await hl(p);
     check(`sidebar "${s.label}" opens its section and highlights itself`, h === s.id && expect[s.id].test(t) && t.length > 40, `highlight=${h}`);
@@ -74,7 +74,7 @@ try {
       if (tab === 'packages') check(`${biz} › Packages: the engine filter is not offered (it would let ${other} back in)`, await p.evaluate(() => { const s = document.querySelector('#pkgList select'); return !s || getComputedStyle(s).display === 'none'; }));
     }
     await clickSel(p, '#h2Ws a[data-h2="home"]');
-    check(`${biz}: "← Home" returns to Home`, (await hl(p)) === 'home' && /Your businesses/i.test(await text(p)));
+    check(`${biz}: "← Home" returns to Home`, (await hl(p)) === 'home' && /Business Decision Center/i.test(await text(p)));
   }
   // overview cards inside a workspace lead to that business's own tabs
   await clickSel(p, `#h2Side button[data-h2="biz:${FARSI}"]`);
