@@ -177,6 +177,15 @@ export async function serverUpload({ op, mixId, entryId, onProgress, signal, max
 }
 
 // ── VA user interface ──
+// Listen to a song before choosing it (CEO order 2026-12-06, Part A): one preview at a time, from the song's own audio source; nothing is recorded or uploaded.
+const PREVIEW = { a: null, id: null };
+function togglePreview(id, url) {
+  if (PREVIEW.a && PREVIEW.id === id && !PREVIEW.a.paused) { PREVIEW.a.pause(); return; }
+  if (PREVIEW.a) PREVIEW.a.pause();
+  const a = new Audio(); a.preload = 'none'; a.src = url; PREVIEW.a = a; PREVIEW.id = id; a.onended = () => { PREVIEW.id = null; };
+  const r = a.play(); if (r && r.catch) r.catch(() => { PREVIEW.id = null; });
+}
+const previewLabel = (id) => (PREVIEW.a && PREVIEW.id === id && !PREVIEW.a.paused ? '⏸' : '▶');
 export function mount(root, deps) {
   const S = { step: 'select', month: deps.month || nextMixMonth(deps.now ? deps.now() : Date.now()), el: null, order: [], analysis: {}, avatarId: null, meta: null, metaEdited: {}, build: null, approved: false, upload: null, busy: null, msg: '', mixes: {}, config: {}, abort: null };
   root.__mixState = S;
@@ -299,7 +308,7 @@ export function mount(root, deps) {
     <div class="mx-msg">${esc(S.msg)}</div>
     ${S.step === 'done' && S.saved ? doneHtml() : S.step === 'resume' && S.saved ? resumeHtml() : `
     <section><h3>Songs — every SRV Studio song is listed (${songs().length})</h3><table class="mx-t"><tr><th></th><th></th><th>Song</th><th>Length</th><th>YouTube</th><th>Public</th><th>Audio</th><th>Package</th><th>Status</th></tr>
-      ${songs().map((s) => { const st = M.srv2MixCatalogState(s); return `<tr class="${s.eligible ? '' : 'dim'}" data-state="${st}"><td>${s.eligible ? `<input type="checkbox" data-pick="${esc(s.pkgId)}" ${S.order.includes(s.pkgId) ? 'checked' : ''}>` : ''}</td><td>${s.thumbUrl ? `<img src="${esc(s.thumbUrl)}" alt="" width="64" height="36">` : ''}</td><td>${esc(s.title)}</td><td>${s.durationSec ? M.srv2Clock(s.durationSec) : '—'}</td><td>${esc(s.youtubeVideoId || '—')}</td><td>${esc(s.privacyStatus || '—')}</td><td>${s.audioSource === 'original-mp3' ? 'original MP3' : 'Long soundtrack'}</td><td>${esc(s.pkgId)}</td><td><span class="${st === 'ready' ? 'ok' : 'warn'}">${esc(M.SRV2_MIX_STATE_LABEL[st])}</span>${s.eligible ? '' : `<div class="dim">${esc(reasonText(s.reason))}</div>`}</td></tr>`; }).join('')}
+      ${songs().map((s) => { const st = M.srv2MixCatalogState(s); return `<tr class="${s.eligible ? '' : 'dim'}" data-state="${st}"><td>${s.eligible ? `<input type="checkbox" data-pick="${esc(s.pkgId)}" ${S.order.includes(s.pkgId) ? 'checked' : ''}>` : ''}${s.eligible && s.sourceUrl ? ` <button class="mx-ghost" data-play="${esc(s.pkgId)}" title="Listen to this song before you pick it" aria-label="Listen to ${esc(s.title)}">${previewLabel(s.pkgId)}</button>` : ''}</td><td>${s.thumbUrl ? `<img src="${esc(s.thumbUrl)}" alt="" width="64" height="36">` : ''}</td><td>${esc(s.title)}</td><td>${s.durationSec ? M.srv2Clock(s.durationSec) : '—'}</td><td>${esc(s.youtubeVideoId || '—')}</td><td>${esc(s.privacyStatus || '—')}</td><td>${s.audioSource === 'original-mp3' ? 'original MP3' : 'Long soundtrack'}</td><td>${esc(s.pkgId)}</td><td><span class="${st === 'ready' ? 'ok' : 'warn'}">${esc(M.SRV2_MIX_STATE_LABEL[st])}</span>${s.eligible ? '' : `<div class="dim">${esc(reasonText(s.reason))}</div>`}</td></tr>`; }).join('')}
     </table><div class="mx-row"><button id="mx-addall">Add every ready song</button><button id="mx-suggest" title="Optional helper: newest ready songs until about 30 minutes — not a rule">Fill about 30 min (optional)</button><button id="mx-analyse" ${S.order.length ? '' : 'disabled'}>Analyse songs (exact timing &amp; loudness)</button><button id="mx-save" ${S.order.length ? '' : 'disabled'}>Save draft</button></div></section>
     ${t ? `<section><h3>Arrange &amp; preview — ${t.totalLabel} <span class="dim">(your ${t.items.length} songs, any length · ${t.crossfadeSec} s crossfades${allAnalysed() ? ' · exact' : ' · estimated until analysed'})</span></h3>
       ${chk && !chk.ok ? `<div class="warn">${chk.problems.map(esc).join('<br>')}</div>` : '<div class="ok">✓ Ready to build</div>'}
@@ -349,6 +358,7 @@ export function mount(root, deps) {
     if (ti) ti.onchange = () => { S.metaEdited.title = ti.value; changed(); };
     if (de) de.onchange = () => { S.metaEdited.description = de.value; changed(); };
     if (tg) tg.onchange = () => { S.metaEdited.tags = tg.value.split(',').map((x) => x.trim()).filter(Boolean); changed(); };
+    root.querySelectorAll('[data-play]').forEach((e) => { e.onclick = () => { const sg = song(e.dataset.play); if (sg && sg.sourceUrl) { togglePreview(e.dataset.play, sg.sourceUrl); draw(); } }; });
     root.querySelectorAll('[data-pick]').forEach((e) => { e.onchange = () => { const id = e.dataset.pick; if (e.checked) { if (!S.order.includes(id)) S.order.push(id); } else S.order = S.order.filter((x) => x !== id); changed(); }; });
     root.querySelectorAll('[data-up]').forEach((e) => { e.onclick = () => { const i = +e.dataset.up; [S.order[i - 1], S.order[i]] = [S.order[i], S.order[i - 1]]; changed(); }; });
     root.querySelectorAll('[data-down]').forEach((e) => { e.onclick = () => { const i = +e.dataset.down; [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; changed(); }; });
