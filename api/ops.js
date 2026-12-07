@@ -27,6 +27,10 @@ import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
 import { buildDashboard as _gdBuild } from '../lib/growthDecisions.mjs'; // Growth Decision Center model + recommendations (pure)
 import { buildHomeCard as _hiBuild } from '../lib/homeInsights.mjs'; // CEO homepage business card model (pure)
+import { mixIdsOf as _gfMixIds, buildFormatMap as _gfMap, formatCoverage as _gfCover } from '../lib/growthFormats.mjs'; // video format authority: production records first, a Mix is never a Long (pure)
+import * as GL from '../lib/growthLifecycle.mjs'; // decision lifecycle: decide, route, execute, verify, measure, learn (pure)
+import { capabilityMatrix as _gcCapability } from '../lib/growthCapability.mjs';
+import { buildBusinessView as _dcView } from '../lib/growthDecisionCenter.mjs'; // CEO homepage Business Decision Center model (pure)
 import { normaliseRow as _gaNorm, buildWorkspace as _gaBuild, GROWTH_BUSINESSES as _gaBiz } from '../lib/growthAnalytics.mjs'; // R-A database snapshot (fallback when nothing has been collected)
 import { improvementsKey as _impKey, emptyImprovements as _impEmpty, sanitizeImprovements as _impSanitize, startImprovement as _impStart, updateImprovement as _impUpdate, annotatePlan as _impAnnotate, activeSummary as _impSummary } from '../lib/growthImprovements.mjs'; // persistent improvement tracking (records only)
 import { contentKey as _csKey, buildFeatureDoc as _csBuildDoc, sanitizeFeatureDoc as _csSanitize, buildStrategy as _csStrategy, buildCardView as _csView, tagsKey as _tgKey, sanitizeTags as _tgSanitize, emptyTags as _tgEmpty, setTags as _tgSet, TAG_FIELDS as _tgFields, strategyProposals as _csProposals, BUSINESS_ENGINE as _csEngine } from '../lib/contentStrategy.mjs'; // G5 content strategy intelligence (derived data; advisory)
@@ -8505,6 +8509,87 @@ async function growthImprovementUpdate(req, res) {
     return res.status(200).json({ ok: true, item: r.item, rev: r.doc.rev });
   } catch (e) { return res.status(500).json({ ok: false, error: 'growth_improvement_failed' }); }
 }
+// ── Business Decision Center (CEO order 2026-12-06): the homepage model, and the CEO's Approve / Reject / Defer. CEO session only. An approval creates ONE instruction record in the business's own VA Task Center
+// (or an engineering work item, which is NOT dispatched to anyone automatically). Nothing here publishes, schedules, generates or changes a production setting. ──
+async function _dcRoute(business, id) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { text, doc } = await _impRead(business); const it = doc.items.find((x) => x.id === id);
+    if (!it || !it.lc || it.status !== 'approved' || it.lc.instruction) return { ok: true, item: it || null };
+    const now = Date.now(); let ins;
+    if (it.lc.dept === 'va') {
+      const br = await _cbRead(business);
+      const existing = br.doc.briefs.find((b) => b.versions && b.versions[0] && String(b.versions[0].content.title).startsWith('[' + it.lc.ref + ']'));   // one instruction per reference, ever
+      let briefId = existing ? existing.id : null;
+      if (!briefId) {
+        const sv = CB.saveVersion(br.doc, { brief_id: null, content: GL.vaBriefContent(it, business) }, now); if (sv.error) return { ok: false, error: sv.error, detail: sv.detail || null };
+        const dc = CB.decide(sv.doc, { brief_id: sv.brief.id, version: 1, decision: 'approve', note: 'CEO approval of ' + it.lc.ref }, [], now); if (dc.error) return { ok: false, error: dc.error, detail: dc.detail || null };
+        if (!(await srvStudioV2PilotCas(CB.briefsKey(business), br.text, JSON.stringify(dc.doc)))) continue;
+        briefId = sv.brief.id;
+      }
+      ins = { kind: 'va_brief', id: briefId, version: 1, state: 'created', note: "Created in this business's VA Task Center and approved by the CEO." };
+    } else if (it.lc.dept === 'engineering') ins = GL.engineeringRecord(it, business, now);
+    else ins = GL.ceoRecord(it, now);
+    const at = GL.attachInstruction(doc, id, ins, now); if (at.error) return { ok: false, error: at.error };
+    if (await _impWrite(business, text, at.doc)) return { ok: true, item: at.item };
+  }
+  return { ok: false, error: 'conflict' };
+}
+async function _dcViewFor(business, store, sw) {
+  const now = Date.now(); const card = await _growthHomeCardFor(business, store, sw); const x = (card && card._x) || {}; if (card) delete card._x;
+  let { text, doc } = await _impRead(business); let changed = false; const step = (r) => { if (r && r.changed) { doc = r.doc; changed = true; } };
+  step(GL.reviveDeferred(doc, now));
+  try { step(GL.syncFromBriefs(doc, (await _cbRead(business)).doc, now)); } catch (_) { /* the Task Center could not be read: nothing is judged */ }
+  if (x.ids && x.ids.length) step(GL.verifyExecutions(doc, x.ids, now));
+  const metrics = card && card.state === 'ok' ? _gpMetrics(card) : {};
+  for (const it of doc.items.filter((i) => i.status === 'measuring')) {
+    const m = GL.measureItem(it, metrics, { nowMs: now, publishedAt: x.pub || {} }); if (!m) continue;
+    const r = GL.applyMeasurement(doc, it.id, m, now); if (r.error) continue;
+    if (r.item.status !== it.status || (r.item.lc.measurement && r.item.lc.measurement.class) !== (it.lc.measurement && it.lc.measurement.class)) { doc = r.doc; changed = true; }
+  }
+  if (changed) await _impWrite(business, text, doc);   // a concurrent change only means the next open persists this reading
+  for (const it of doc.items.filter((i) => i.status === 'approved' && i.lc && !i.lc.instruction)) await _dcRoute(business, it.id);   // an approval whose instruction was not created is completed here, once
+  const fresh = (await _impRead(business)).doc;
+  const eng = GL.engineeringProposals({ business, data: x.data, coverage: x.coverage, nowMs: now });
+  return _dcView({ business, card, doc: fresh, proposals: ((card && card.plan && card.plan.proposals) || []).concat(eng), nowMs: now });
+}
+async function growthDecisionCenter(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!(await requireCeoSession(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  try {
+    const want = String((req.body || {}).business || ''); const list = want ? [want] : _GROWTH_BUSINESSES; if (!list.every((b) => _GROWTH_BUSINESSES.includes(b))) return res.status(400).json({ ok: false, error: 'unknown_business' });
+    const { store, sw } = await _impContext(list[0]); const views = [];
+    for (const business of list) { try { views.push(await _dcViewFor(business, store, sw)); } catch (e) { console.warn('[growth_decision_center] ' + business + ' failed: ' + String(e && e.message || e).slice(0, 100)); views.push({ business, state: 'unavailable', reason: 'The Business Decision Center could not be built for this business.', decisions: [], executing: [], results: [], working: [], not_working: [], change: [], none_needed: true, none_text: 'The report could not be built right now.' }); } }
+    return res.status(200).json({ ok: true, views });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'growth_decision_center_failed' }); }
+}
+async function growthDecide(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!(await requireCeoSession(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  const b = req.body || {}; const business = String(b.business || ''), key = String(b.key || ''), id = String(b.id || ''), decision = String(b.decision || '');
+  if (!_GROWTH_BUSINESSES.includes(business)) return res.status(400).json({ ok: false, error: 'unknown_business' });
+  if (!['approve', 'reject', 'defer'].includes(decision)) return res.status(400).json({ ok: false, error: 'invalid_decision' });
+  if (!id && !key.endsWith(':' + business)) return res.status(400).json({ ok: false, error: 'proposal_not_for_this_business' });
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const now = Date.now(); const { text, doc } = await _impRead(business);
+      let work = doc; let item = id ? doc.items.find((x) => x.id === id) : doc.items.find((x) => x.key === key && !['completed', 'abandoned', 'rejected'].includes(x.status));
+      if (!item) {
+        const { store, sw } = await _impContext(business); const card = await _growthHomeCardFor(business, store, sw); const x = (card && card._x) || {};
+        const prop = ((card && card.plan && card.plan.proposals) || []).concat(GL.engineeringProposals({ business, data: x.data, coverage: x.coverage, nowMs: now })).find((p) => p.key === key);   // rebuilt from live data: the browser only names a key
+        if (!prop) return res.status(404).json({ ok: false, error: 'proposal_not_found' });
+        if (prop.plan && doc.items.some((it) => it.plan && it.key !== prop.key && !['completed', 'abandoned', 'rejected', 'deferred'].includes(it.status))) return res.status(409).json({ ok: false, error: 'another_experiment_active', detail: 'Finish or stop the running test for this business first: two tests at once cannot be read.' });
+        const o = GL.openDecision(doc, prop, { nowMs: now }); if (o.error) return res.status(o.error === 'already_active' || o.error === 'previously_rejected' || o.error === 'previously_unsuccessful' ? 409 : 400).json({ ok: false, error: o.error, detail: o.detail || null, item_id: o.item_id || null });
+        work = o.doc; item = o.item;
+      }
+      const d = GL.decideItem(work, item.id, { decision, note: String(b.note || '').slice(0, 600), until: b.until ? String(b.until) : null, nowMs: now }); if (d.error) return res.status(d.error === 'not_found' ? 404 : 409).json({ ok: false, error: d.error, detail: d.detail || null });
+      if (!(await _impWrite(business, text, d.doc))) continue;
+      const routed = decision === 'approve' ? await _dcRoute(business, item.id) : null;
+      const finalItem = (await _impRead(business)).doc.items.find((x) => x.id === item.id);
+      return res.status(200).json({ ok: true, item: finalItem, ref: finalItem && finalItem.lc ? finalItem.lc.ref : null, instruction: finalItem && finalItem.lc ? finalItem.lc.instruction : null, routing: routed ? { ok: routed.ok, error: routed.error || null } : null });
+    }
+    return res.status(409).json({ ok: false, error: 'conflict', detail: 'the decision list changed meanwhile; reload and try again' });
+  } catch (e) { return res.status(500).json({ ok: false, error: 'growth_decide_failed' }); }
+}
 // One business's CEO homepage card (CEO only: the caller has checked the session). Reads ONLY this business's own rows (channel id filter on every read); read-only.
 async function _growthHomeCardFor(business, store, sw) {
   const id = _gaBiz[business].channelId; const doc = await _growthLoadDoc(business);
@@ -8521,7 +8606,14 @@ async function _growthHomeCardFor(business, store, sw) {
       let catalog = []; try { const cg = await sbGet('youtube_videos?select=video_id,title,published_at,view_count,like_count,comment_count,ctr,impressions&channel_id=eq.' + encodeURIComponent(id) + '&limit=1000'); catalog = Array.isArray(cg) ? cg : []; } catch (_) { catalog = []; }
       let reach = null; try { const RM = await _hrLoad(); if (RM) { const rd = await sbGet('app_settings?key=eq.' + RM.reachDataKey(business) + '&select=value&limit=1'); if (Array.isArray(rd) && rd[0]) { const rdoc = typeof rd[0].value === 'string' ? JSON.parse(rd[0].value) : rd[0].value; if (rdoc && rdoc.business === business && rdoc.channel_id === id) reach = RM.packagingComparison(rdoc, catalog.map((c) => ({ video_id: c.video_id, published_at: c.published_at })), Date.now()); } } } catch (_) { reach = null; }
       const videoRows = doc && doc.videos && Array.isArray(doc.videos.rows) ? doc.videos.rows.map((v) => ({ id: v.id, views: v.views, avd: v.avg_view_duration_sec, pct: v.avg_view_pct, subs_gained: v.subs_gained })) : [];
-      const home_card = _hiBuild({ business, name: _gaBiz[business].name || business, dash, rows: Array.isArray(rows) ? rows : [], videoRows, catalog, reach, ypp: dash.ypp || null, counters: { subscribers: ch.subscribers, total_views: ch.total_views, updated_at: ch.updated_at, history: hist }, pipeline, collection: { scheduled: _gcAuth(sw, Date.now(), business, 'scheduled').ok === true }, nowMs: Date.now() });
+      let formatMap = null;   // production records decide a video's format (Long, Short or Mix); only this business's own documents are read; a failure falls back to the runtime estimate, labelled as such
+      try {
+        const getS = async (k) => { const r = await sbGet('app_settings?key=eq.' + k + '&select=value&limit=1'); try { return Array.isArray(r) && r[0] ? (typeof r[0].value === 'string' ? JSON.parse(r[0].value) : r[0].value) : null; } catch (_) { return null; } };
+        const cdoc = _csSanitize(await getS(_csKey(business)), business);
+        const mixDocs = business === 'srv_studio' ? { mixes: await getS('srv_studio_v2_mixes'), ledger: await getS('srv_studio_v2_mix_ledger'), removed: await getS('srv_studio_v2_mix_removed') } : { ledger: await getS('srv_farsi_mix_ledger') };
+        formatMap = _gfMap({ contentDoc: cdoc, mixIds: _gfMixIds(business, mixDocs) });
+      } catch (_) { formatMap = null; }
+      const home_card = _hiBuild({ business, name: _gaBiz[business].name || business, dash, rows: Array.isArray(rows) ? rows : [], videoRows, catalog, formatMap, reach, ypp: dash.ypp || null, counters: { subscribers: ch.subscribers, total_views: ch.total_views, updated_at: ch.updated_at, history: hist }, pipeline, collection: { scheduled: _gcAuth(sw, Date.now(), business, 'scheduled').ok === true }, nowMs: Date.now() });
   let impDocX = null; try { const impDoc = (await _impRead(business)).doc, now = Date.now(); impDocX = impDoc; if (home_card.plan) home_card.plan.proposals = _impAnnotate(home_card.plan, impDoc, now);
     home_card.improvements = { rev: impDoc.rev, summary: _impSummary(impDoc, now), items: impDoc.items.slice(0, 25), evaluations: Object.fromEntries(impDoc.items.filter((x) => x.status !== 'completed' && x.status !== 'abandoned').map((x) => [x.id, _gpEval(x, _gpMetrics(home_card), now)])) }; } catch (_) { home_card.improvements = { error: 'unavailable' }; }
   try {   // G5 — the content strategy scorecard: stored production features + the latest collected per-video figures; advisory; a failure here never breaks the card
@@ -8536,6 +8628,11 @@ async function _growthHomeCardFor(business, store, sw) {
     try { const props = _csProposals(home_card.strategy, business, Date.now()); if (props.length && home_card.plan) { home_card.plan.proposals = (home_card.plan.proposals || []).concat(impDocX ? _impAnnotate({ proposals: props }, impDocX, Date.now()) : props); } } catch (_) { /* proposals are optional */ }
   } catch (_) { home_card.strategy = { business, state: 'not_ready', reason: 'The content assessment could not be built.' }; }
   try { home_card.view = _csView({ card: home_card, strategy: home_card.strategy, business, nowMs: Date.now() }); } catch (_) { home_card.view = { state: 'unavailable', reason: 'The summary could not be built.' }; }
+  try {   // server-only parts for the decision centre (removed before any card is sent to a browser)
+    const pub = {}; for (const c of catalog) if (c && c.video_id) pub[c.video_id] = c.published_at || null;
+    try { home_card.capability = _gcCapability({ business, data: doc, reach, catalogCount: catalog.length }); } catch (_) { home_card.capability = null; }
+    home_card._x = { pub, ids: Object.keys(pub), data: doc ? { data_through: doc.data_through || null, last_ok_at: doc.last_ok_at || null, last_attempt: doc.last_attempt || null, quality: doc.quality || null, format_check: doc.format_check || null } : null, coverage: formatMap ? _gfCover(videoRows.map((v) => v.id), formatMap) : null };
+  } catch (e) { console.warn('[growth home card] decision-center part failed: ' + String(e && e.message || e).slice(0, 120)); }
   return home_card;
 }
 // ── G5 content strategy: link published videos to production packages (exact YouTube video id only) and store the compact features per business (app_settings key growth_content_<business>).
@@ -8585,7 +8682,7 @@ async function growthReport(req, res) {
     const store = who.role === 'ceo' ? _yppParseStore(yraw) : null; const reports = [];
     for (const business of list) {
       try {   // one business failing never hides the other
-      if ((req.body || {}).home === true && who.role === 'ceo') { reports.push({ business, home_card: await _growthHomeCardFor(business, store, sw) }); continue; }   // CEO homepage card (read-only; this business's data only)
+      if ((req.body || {}).home === true && who.role === 'ceo') { const hc = await _growthHomeCardFor(business, store, sw); if (hc) delete hc._x; reports.push({ business, home_card: hc }); continue; }   // CEO homepage card (read-only; this business's data only)
       const id = _gaBiz[business].channelId; const doc = await _growthLoadDoc(business);
       const rows = await sbGet('youtube_videos_analytics?select=channel_id,video_id,title,views,view_count,watch_time_min,avg_view_duration_sec,retention_pct,subs_gained,analytics_synced_at,synced_at,published_at&channel_id=eq.' + encodeURIComponent(id) + '&limit=1000');
       const chs = await sbGet('youtube_channels?select=channel_id,subscribers,total_views,updated_at&channel_id=eq.' + encodeURIComponent(id) + '&limit=1'); const ch = Array.isArray(chs) && chs[0] ? chs[0] : {};
@@ -21266,6 +21363,8 @@ export default async function handler(req, res) {
     if (action === 'srv_music_cadence')          return await srvMusicCadence(req, res);       // CEO + VA: add the missing weekly music tasks
     if (action === 'creative_brief_active')      return await creativeBriefActive(req, res);   // CEO + VA: approved tasks only
     if (action === 'creative_brief_report')      return await creativeBriefReport(req, res);   // execution status
+    if (action === 'growth_decision_center')     return await growthDecisionCenter(req, res); // CEO homepage Business Decision Center model (CEO session; records only)
+    if (action === 'growth_decide')              return await growthDecide(req, res); // CEO Approve / Reject / Defer + routing to the VA Task Center or an engineering work item (CEO session)
     if (action === 'growth_improvement_start')   return await growthImprovementStart(req, res); // improvement tracking (CEO session; records only)
     if (action === 'growth_improvement_update')  return await growthImprovementUpdate(req, res); // improvement tracking (CEO session; records only)
     if (action === 'decision_engine')            return await decisionEngine(req, res); // v13.58.1

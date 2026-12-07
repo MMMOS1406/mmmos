@@ -124,6 +124,9 @@
       '.h2f-ol{margin:0;padding:0;list-style:none;display:grid;gap:7px}.h2f-ol li{font-size:14px;line-height:1.4;border-left:3px solid var(--gold);padding:2px 0 2px 10px}.h2f-ol b{color:var(--gold)}.h2f-keep{font-size:12px;color:var(--dim);margin-top:6px}',
       '.h2f-d{margin-top:12px;padding:10px 12px;border:1px solid rgba(201,168,76,.4);border-radius:10px;background:rgba(201,168,76,.06);font-size:14px;line-height:1.4}.h2f-d.none{border-color:var(--border);background:transparent;color:var(--dim)}.h2f-b{margin-top:8px;min-height:44px;width:100%;padding:10px 14px;border-radius:10px;border:1px solid var(--gold);background:rgba(201,168,76,.18);color:var(--gold);font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}.h2f-b:disabled{opacity:.5}',
       '.h2f-f{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--dim)}.h2f-f.stale span{color:#f59e0b}.h2f-a{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;color:var(--gold);font-weight:700;font-size:13px;text-decoration:none;cursor:pointer}',
+      '.h2dc-why{font-size:14px;line-height:1.4;color:#c3cde6;margin-top:8px}.h2dc-tag{font-size:10.5px;font-weight:700;color:var(--gold);border:1px solid var(--border);border-radius:999px;padding:1px 7px;white-space:nowrap}.h2dc-sm{font-size:12px;color:var(--dim);margin-top:3px}',
+      '.h2dc-d{margin-top:10px;padding:10px 12px;border:1px solid rgba(201,168,76,.4);border-radius:10px;background:rgba(201,168,76,.06)}.h2dc-dl{margin:8px 0 0;display:grid;gap:2px}.h2dc-dl dt{font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);margin-top:6px}.h2dc-dl dd{margin:0;font-size:13.5px;line-height:1.4}',
+      '.h2dc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.h2dc-def{margin-top:8px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
       '.h2f-msg{font-size:12px;color:#c3cde6;margin-top:6px}.h2f-ex{font-size:14px;color:var(--dim)}',
       '.h2s-tg{margin-top:8px}.h2s-tg>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--gold);padding:8px 0}.h2s-tgb{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.h2s-tgb>.h2s-r,.h2s-tgb>.h2f-b,.h2s-tgb>.h2s-tgm{grid-column:1/-1}.h2s-tl{display:grid;gap:3px;font-size:11px;color:var(--dim)}.h2s-tl select,.h2s-tl input{min-height:40px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);padding:0 8px;font-size:14px;font-family:inherit;min-width:0;width:100%}',
       '.h2f-dt{font-weight:700}.h2f-pl{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:3px}.h2f-pl li{font-size:12.5px;line-height:1.4;color:#c3cde6}.h2f-pl b{color:#e6ebf7;font-weight:700}.h2f-run{font-size:13px;line-height:1.4}.h2f-rec{font-size:12.5px;color:#c3cde6;margin-top:4px}.h2f-c.early{border-style:dashed}',
@@ -250,7 +253,8 @@
       if (typeof g === 'function' && sn && !sn.loaded && !sn.loading) ps.push(g());   // CEO-attested Rocket Money figures (one CEO-only read)
       if (ps.length) Promise.all(ps.map(function (x) { return Promise.resolve(x).catch(function () { return null; }); })).then(function () { done0(); }); else done0();
     };
-    loadHome(done0);   // CEO dashboard cards (own request; Home repaints when it arrives)
+    loadHome(done0);   // analytics cards (Analytics tab detail; own request)
+    loadDC(done0);   // Business Decision Center (CEO-only; Home repaints when it arrives)
     if (S.loading) return;
     if (S.data && Date.now() - S.at < 60000) { done(); return; }
     S.loading = true;
@@ -661,59 +665,91 @@
     var line = x.statusLine(tr, run.review_by ? dShort(run.review_by) : null);
     return '<div class="h2f-d none"><div class="h2f-run" dir="auto">' + esc(run.label) + ' — ' + esc(line) + '</div>' + (tr.recommendation.verdict !== 'pending' ? '<div class="h2f-rec">' + esc(tr.recommendation.text) + '</div>' : '') + '</div>';
   }
-  var CW = { working: '#22c55e', improve: '#f59e0b', not_working: '#ef4444', test: '#60a5fa', insufficient: '#9ca3af' };
-  var STCOL = { growing: '#22c55e', stable: '#eab308', declining: '#ef4444', early: '#9ca3af' }, STAR = { growing: '▲', stable: '■', declining: '▼', early: '◆' };
-  function finalCard(key) {
-    var engine = HBIZ[key], nm = dn(engine), c = H.cards && H.cards[key];
-    var card = function (inner) { return '<section class="h2f" data-biz="' + key + '" aria-label="' + esc(nm) + '"><div class="h2f-h"><h3>' + esc(nm) + '</h3>' + (inner.pill || '') + '</div>' + inner.body + '</section>'; };
-    if (!c) return card({ body: '<div class="h2f-ex">' + (H.err ? 'The report could not be loaded (' + esc(H.err) + ').' : 'Loading…') + '</div><div class="h2f-f"><span></span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(engine) + ':analytics">Detailed analytics →</a></div>' });
-    var v = c.view; if (!v || v.state !== 'ok') return card({ body: '<div class="h2f-ex">' + esc((v && v.reason) || c.reason || 'No analytics are available for this business yet.') + '</div><div class="h2f-f"><span></span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(engine) + ':analytics">Detailed analytics →</a></div>' });
-    var col = STCOL[v.status.code] || '#9ca3af'; var pill = '<span class="h2f-pill" style="color:' + col + ';border-color:' + col + ';background:' + col + '22">' + STAR[v.status.code] + ' ' + esc(v.status.word) + '</span>';
-    var tiles = v.kpis.map(function (k) { var cl = k.trend === 'up' ? 'up' : k.trend === 'down' ? 'down' : ''; var ar = k.trend === 'up' ? '▲ ' : k.trend === 'down' ? '▼ ' : k.trend === 'flat' ? '■ ' : ''; return '<div class="h2f-t"><div class="h2f-l">' + esc(k.label) + '</div><div class="h2f-v">' + esc(k.value) + '<small>' + esc(k.unit) + '</small></div><div class="h2f-n ' + cl + '">' + ar + esc(k.note) + '</div></div>'; }).join('');
-    var li = function (a, cls) { return '<ul class="h2f-ul ' + cls + '">' + a.map(function (t) { return '<li dir="auto">' + esc(t) + '</li>'; }).join('') + '</ul>'; };
-    var strat = v.assessment === 'ok' ? v.strategy.map(function (x) { var cc = CW[x.status] || '#9ca3af'; return '<div class="h2f-r"><span>' + esc(x.label) + '</span><span class="h2f-c' + (x.early ? ' early' : '') + '" style="color:' + cc + ';border-color:' + cc + '66;background:' + cc + '18">' + (x.early ? 'Early: ' : '') + esc(x.word) + '</span></div>'; }).join('') : '<div class="h2f-ex">The content assessment is being prepared.</div>';
-    var chg = v.changes && v.changes.length ? '<ol class="h2f-ol">' + v.changes.map(function (x) { return '<li dir="auto"><b>' + esc(x.verb) + ':</b> ' + esc(x.text) + '</li>'; }).join('') + '</ol>' + (v.keep ? '<div class="h2f-keep">' + esc(v.keep) + '</div>' : '') : '<div class="h2f-ex">No change is recommended on the evidence available.</div>';
-    var dec = v.running ? runningBox(key, v.running) : (v.decision && v.decision.needed ? '<div class="h2f-d"><div class="h2f-dt" dir="auto">' + esc(v.decision.text) + '</div>' + (v.decision.plan ? planLines(key, v.decision.plan) : '') + '<button type="button" class="h2f-b" data-dec="' + esc(v.decision.mode) + '" data-biz="' + key + '" data-key="' + esc(v.decision.key || '') + '" data-id="' + esc(v.decision.id || '') + '">Approve</button></div>' : '<div class="h2f-d none">No decision needed.</div>');
-    var fr = v.freshness, fresh = fr.data_through ? 'Data through ' + esc(dShort(fr.data_through)) + (fr.age_days !== null && fr.age_days >= 2 ? ' · ' + fr.age_days + ' days old' : '') : 'No data yet';
-    var msg = H.msg && H.msgBiz === key ? '<div class="h2f-msg" role="status">' + esc(H.msg) + '</div>' : '';
-    return card({ pill: pill, body: '<div class="h2f-k">' + tiles + '</div><div class="h2f-per">Last 28 days</div>' +
-      '<div class="h2f-s">What is working</div>' + li(v.working, 'ok') + '<div class="h2f-s">What is not working</div>' + li(v.not_working, 'bad') +
-      '<div class="h2f-s">Content strategy</div>' + strat + '<div class="h2f-s">What needs to change</div>' + chg + dec + msg + (window.MMMImprove ? (window.MMMImprove.setRepaint(repaint), window.MMMImprove.block(key, v)) : '') +
-      '<div class="h2f-f' + (fr.stale ? ' stale' : '') + '"><span>' + fresh + '</span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(engine) + ':analytics">Detailed analytics →</a></div>' });
+  // ── Business Decision Center (CEO order 2026-12-06): the homepage shows each business as a decision page, never as an analytics dashboard ──
+  var DC = { at: 0, loading: false, views: null, err: null, msg: '', msgBiz: '', open: {} };
+  function dcTok() { var t = ''; try { t = (typeof _ceoGetSessionToken === 'function' && _ceoGetSessionToken()) || ''; } catch (e) { t = ''; } return t; }
+  function dcPost(action, body) {
+    var tok = dcTok();
+    return fetch('/api/ops?action=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MMM-CEO-Session': tok }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); });
   }
-  function decide(t) {
-    var biz = t.getAttribute('data-biz'), mode = t.getAttribute('data-dec'), key = t.getAttribute('data-key'), id = t.getAttribute('data-id');
-    var tok = ''; try { tok = (typeof _ceoGetSessionToken === 'function' && _ceoGetSessionToken()) || ''; } catch (e) { tok = ''; }
-    var done = function (m) { H.msg = m; H.msgBiz = biz; H.at = 0; loadHome(repaint); repaint(); };
-    if (!tok) { done('Sign in again to approve.'); return; }
+  function loadDC(cb, force) {
+    if (DC.loading) return; if (!force && DC.views && Date.now() - DC.at < 60000) return;
+    if (!dcTok()) { DC.err = 'no_session'; return; }
+    DC.loading = true;
+    dcPost('growth_decision_center', {}).then(function (x) {
+      if (x.ok && x.j && Array.isArray(x.j.views)) { var m = {}; x.j.views.forEach(function (v) { if (v && v.business) m[v.business] = v; }); DC.views = m; DC.err = null; DC.at = Date.now(); }
+      else DC.err = String((x.j && (x.j.error || x.j.detail)) || 'error').slice(0, 40);
+    }).catch(function (e) { DC.err = String(e && e.message || e).slice(0, 40); })
+      .then(function () { DC.loading = false; try { cb && cb(); } catch (e) { } });
+  }
+  var HLCOL = { good: '#22c55e', steady: '#eab308', attention: '#ef4444', early: '#9ca3af' };
+  var OUTCOL = { successful: '#22c55e', unsuccessful: '#ef4444', inconclusive: '#eab308', awaiting_data: '#9ca3af' };
+  function dcList(a, cls, empty) {
+    if (!a || !a.length) return '<div class="h2f-ex">' + esc(empty) + '</div>';
+    return '<ul class="h2f-ul ' + cls + '">' + a.map(function (t) { return '<li dir="auto">' + esc(t.text) + (t.kind === 'early_signal' ? ' <span class="h2dc-tag">early signal</span>' : '') + '</li>'; }).join('') + '</ul>';
+  }
+  function dcDecision(biz, d) {
+    var rows = [['Business problem', d.problem], ['Supporting evidence', (d.evidence || []).join(' ')], ['Evidence strength', d.evidence_status], ['Recommended change', d.recommendation], ['Why it may help', d.why], ['Expected business benefit', d.benefit],
+      ['Confidence and limitations', (d.confidence ? d.confidence + ' confidence. ' : '') + (d.limitations || '')], ['Responsible department', d.dept_label], ['How success is measured', d.measure], ['When results are reviewed', d.review_text]];
+    var k = biz + ':' + d.key, isOpen = DC.open[k] === 'defer';
+    return '<div class="h2dc-d" data-dc-card="' + esc(k) + '"><div class="h2f-dt" dir="auto">' + esc(d.title) + '</div><dl class="h2dc-dl">' +
+      rows.map(function (r) { return r[1] ? '<dt>' + esc(r[0]) + '</dt><dd dir="auto">' + esc(r[1]) + '</dd>' : ''; }).join('') + '</dl>' +
+      '<div class="h2dc-btns"><button type="button" class="h2-btn" data-dc="approve" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Approve</button>' +
+      '<button type="button" class="h2-btn" data-dc="reject" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Reject</button>' +
+      '<button type="button" class="h2-btn" data-dc="defer-open" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '">Defer</button></div>' +
+      (isOpen ? '<div class="h2dc-def"><label>Ask me again after <input type="date" data-dc-until="' + esc(k) + '"></label> <button type="button" class="h2-btn" data-dc="defer" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Confirm deferral</button></div>' : '') + '</div>';
+  }
+  function dcCard(key) {
+    var nm = dn(HBIZ[key]), v = DC.views && DC.views[key];
+    var wrap = function (pill, body) { return '<section class="h2f h2dc" data-biz="' + key + '" aria-label="' + esc(nm) + '"><div class="h2f-h"><h3>' + esc(nm) + '</h3>' + (pill || '') + '</div>' + body + '</section>'; };
+    if (!v) return wrap('', '<div class="h2f-ex">' + (DC.err ? 'The decision page could not be loaded (' + esc(DC.err) + ').' : 'Loading…') + '</div>');
+    var col = HLCOL[v.health.level] || '#9ca3af', pill = '<span class="h2f-pill" style="color:' + col + ';border-color:' + col + ';background:' + col + '22">' + esc(v.health.headline) + '</span>';
+    var sec = function (t, inner) { return '<div class="h2f-s">' + esc(t) + '</div>' + inner; };
+    var chg = v.change && v.change.length ? '<ol class="h2f-ol">' + v.change.map(function (x) { return '<li dir="auto"><b>' + (x.kind === 'fix' ? 'Fix' : 'Test') + ':</b> ' + esc(x.text) + '</li>'; }).join('') + '</ol>' : '<div class="h2f-ex">Nothing needs to change right now.</div>';
+    var decs = v.decisions && v.decisions.length ? v.decisions.map(function (d) { return dcDecision(key, d); }).join('') : '<div class="h2f-d none">' + esc(v.none_text || 'No decision is needed from you right now.') + '</div>';
+    var def = v.deferred && v.deferred.length ? '<div class="h2dc-sm">Deferred: ' + v.deferred.map(function (d) { return esc((d.ref ? d.ref + ' — ' : '') + d.title + (d.until ? ' (back on ' + dShort(d.until) + ')' : '')); }).join('; ') + '</div>' : '';
+    var exe = v.executing && v.executing.length ? '<ul class="h2f-ul ok">' + v.executing.map(function (e) { return '<li dir="auto"><b>' + esc(e.ref || '') + '</b> ' + esc(e.title) + ' <span class="h2dc-tag">' + esc(e.dept_label) + '</span><div class="h2dc-sm">' + esc(e.state) + (e.review_by ? ' · review ' + esc(dShort(e.review_by)) : '') + '</div></li>'; }).join('') + '</ul>' : '<div class="h2f-ex">No approved improvement is being executed.</div>';
+    var res = v.results && v.results.length ? '<ul class="h2f-ul">' + v.results.map(function (r) { var c = OUTCOL[r.outcome] || '#9ca3af'; return '<li dir="auto"><b>' + esc(r.ref || '') + '</b> ' + esc(r.title) + ' <span class="h2f-pill" style="color:' + c + ';border-color:' + c + ';background:' + c + '22">' + esc(r.outcome_label) + '</span>' + (r.learning ? '<div class="h2dc-sm">Learned: ' + esc(r.learning) + '</div>' : '') + '</li>'; }).join('') + '</ul>' : '<div class="h2f-ex">No improvement has been measured yet.</div>';
+    var msg = DC.msg && DC.msgBiz === key ? '<div class="h2f-msg" role="status">' + esc(DC.msg) + '</div>' : '';
+    return wrap(pill, '<div class="h2dc-why" dir="auto">' + esc(v.health.why) + '</div>' +
+      sec('What is working', dcList(v.working, 'ok', 'Nothing is proven to be working yet.')) + sec('What is not working', dcList(v.not_working, 'bad', 'Nothing is confirmed as failing.')) +
+      sec('What needs to change', chg) + sec('Decisions for you', decs + def + msg) + sec('Approved improvements being executed', exe) + sec('Results of completed improvements', res) +
+      '<div class="h2f-f"><span></span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(HBIZ[key]) + ':analytics">Analytics department →</a></div>');
+  }
+  function dcAct(t) {
+    var biz = t.getAttribute('data-biz'), mode = t.getAttribute('data-dc'), key = t.getAttribute('data-key'), id = t.getAttribute('data-id');
+    var done = function (m) { DC.msg = m; DC.msgBiz = biz; DC.at = 0; loadDC(repaint, true); repaint(); };
+    if (mode === 'defer-open') { DC.open[biz + ':' + key] = 'defer'; repaint(); return; }
+    if (!dcTok()) { done('Sign in again to record this decision.'); return; }
+    var body = { business: biz, key: key, id: id || undefined, decision: mode };
+    if (mode === 'defer') { var inp = document.querySelector('[data-dc-until="' + biz + ':' + key + '"]'); body.until = inp && inp.value ? inp.value : undefined; }
     t.disabled = true;
-    var post = function (action, body) { return fetch('/api/ops?action=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MMM-CEO-Session': tok }, body: JSON.stringify(body) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); }); };
-    var chain = function (itemId, rev, plan, itemKey) {
-      return post('growth_improvement_update', { business: biz, id: itemId, patch: { approval: { status: 'approved' } }, base_rev: rev }).then(function (a1) {
-        if (!a1.ok) return a1;
-        // approved → in progress: the test now runs through the existing production tasks
-        return post('growth_improvement_update', { business: biz, id: itemId, patch: { status: 'in_progress' }, base_rev: a1.j.rev }).then(function (a2) {
-          if (!a2.ok) return a2; var r = plan && plan.experiment ? expApply(biz, itemId, itemKey, plan.experiment) : { tagged: 0, open: 0 };
-          a2.applied = r; return a2; });
-      });
-    };
-    var run;
-    if (mode === 'approve_new') run = post('growth_improvement_start', { business: biz, key: key }).then(function (x) { if (!x.ok) return x; return chain(x.j.item.id, x.j.rev, x.j.item.plan, x.j.item.key); });
-    else { var c = cardOf(biz), it = c && c.improvements && (c.improvements.items || []).filter(function (q) { return q.id === id; })[0]; run = chain(id, c && c.improvements ? c.improvements.rev : undefined, it && it.plan, it && it.key); }
-    run.then(function (x) { done(x.ok ? ('Approved. ' + (x.applied && x.applied.tagged ? x.applied.tagged + ' upcoming Long task' + (x.applied.tagged > 1 ? 's' : '') + ' tagged for the VA' + (x.applied.open ? '; the other ' + x.applied.open + ' are tagged as new Long tasks appear.' : '.') : 'The VA will see the instruction on the next Long tasks as they are created.')) : 'Not saved: ' + ((x.j && (x.j.detail || x.j.error)) || 'error')); }).catch(function () { done('Not saved: network error.'); });
+    dcPost('growth_decide', body).then(function (x) {
+      if (x.ok) { delete DC.open[biz + ':' + key]; done({ approve: 'Approved. The instruction has been created for the responsible department.', reject: 'Rejected and kept in the permanent record.', defer: 'Deferred. It will come back for your decision.' }[mode] + (x.j && x.j.note ? ' ' + x.j.note : '')); }
+      else { t.disabled = false; done('Not recorded: ' + String((x.j && (x.j.detail || x.j.error)) || 'error').slice(0, 120)); }
+    }).catch(function () { t.disabled = false; done('Not recorded: network error.'); });
   }
 
+  // What YouTube data is collected, pending verification, or unavailable for this business — stated plainly; nothing is estimated.
+  function capPanel(m) {
+    if (!m || !m.items) return '';
+    var LAB = { collected: 'Collected', pending: 'Pending verification', unavailable: 'Unavailable' }, COL = { collected: '#22c55e', pending: '#eab308', unavailable: '#9ca3af' };
+    var rows = m.items.map(function (i) { return '<tr><td>' + esc(i.label) + '</td><td style="color:' + COL[i.state] + ';white-space:nowrap">' + esc(LAB[i.state]) + '</td><td>' + esc([i.source, i.note].filter(Boolean).join(' — ')) + '</td></tr>'; }).join('');
+    return '<details class="h2d-more h2cap"><summary>Data coverage — ' + m.counts.collected + ' collected, ' + m.counts.pending + ' pending verification, ' + m.counts.unavailable + ' unavailable</summary><table class="h2d-tb" style="width:100%;font-size:12px;border-collapse:collapse"><tbody>' + rows + '</tbody></table></details>';
+  }
   function keyOfEngine(engine) { return Object.keys(HBIZ).filter(function (k) { return HBIZ[k] === engine; })[0] || null; }
   // The full growth intelligence (scorecard detail, diagnosis, improvement tracking, data notes) lives in the business's Analytics tab, not on the homepage.
   function analyticsPanel(engine) {
     var key = keyOfEngine(engine); if (!key) return '';
     var c = H.cards && H.cards[key];
     var inner = c ? detailCard(key).replace(/<details class="h2d-more h2s-det"( open)?/, '<details class="h2d-more h2s-det" open') : '<div class="h2d-na">' + (H.err ? 'The growth report could not be loaded (' + esc(H.err) + ').' : 'Loading the growth analytics…') + '</div>';
-    return '<div class="h2an" id="h2AnPanel" data-biz="' + key + '"><div class="h2-lab">Growth intelligence — detail</div>' + inner + '</div>';
+    var cap = c && c.capability ? capPanel(c.capability) : '';
+    return '<div class="h2an" id="h2AnPanel" data-biz="' + key + '"><div class="h2-lab">Growth intelligence — detail</div>' + inner + cap + '</div>';
   }
   function homePage() {
     expSync();   // keeps the running test's task tags current (idempotent) every time the Home is drawn
-    return '<div class="h2-wrap"><div class="h2-title">Home</div><div class="h2-lab">Your businesses</div><div class="h2f-grid">' + finalCard('silk_road_voices') + finalCard('srv_studio') + '</div></div>';
+    return '<div class="h2-wrap"><div class="h2-title">Home</div><div class="h2-lab">Business Decision Center</div><div class="h2f-grid">' + dcCard('silk_road_voices') + dcCard('srv_studio') + '</div></div>';
   }
   function overviewPage(engine) {
     var i = bizIndex(engine), f = facts(i), n = engine;
@@ -834,7 +870,7 @@
     if (ev) ev.preventDefault();
     go(id);
   }
-  document.addEventListener('click', function (ev) { var xs = ev.target && ev.target.closest && ev.target.closest('[data-exp-stop]'); if (xs) { ev.preventDefault(); expStop(xs); return; } var xc = ev.target && ev.target.closest && ev.target.closest('[data-exp-complete]'); if (xc) { ev.preventDefault(); expComplete(xc); return; } var tsv = ev.target && ev.target.closest && ev.target.closest('[data-tag-save]'); if (tsv) { ev.preventDefault(); saveTags(tsv); return; } var dc = ev.target && ev.target.closest && ev.target.closest('[data-dec]'); if (dc) { ev.preventDefault(); decide(dc); return; } var ia = ev.target && ev.target.closest && ev.target.closest('[data-imp-act]'); if (ia) { ev.preventDefault(); impAction(ia); return; } activate(ev, ev.target && ev.target.closest && ev.target.closest('[data-h2]')); });
+  document.addEventListener('click', function (ev) { var xs = ev.target && ev.target.closest && ev.target.closest('[data-exp-stop]'); if (xs) { ev.preventDefault(); expStop(xs); return; } var xc = ev.target && ev.target.closest && ev.target.closest('[data-exp-complete]'); if (xc) { ev.preventDefault(); expComplete(xc); return; } var tsv = ev.target && ev.target.closest && ev.target.closest('[data-tag-save]'); if (tsv) { ev.preventDefault(); saveTags(tsv); return; } var dc = ev.target && ev.target.closest && ev.target.closest('[data-dc]'); if (dc) { ev.preventDefault(); dcAct(dc); return; } var ia = ev.target && ev.target.closest && ev.target.closest('[data-imp-act]'); if (ia) { ev.preventDefault(); impAction(ia); return; } activate(ev, ev.target && ev.target.closest && ev.target.closest('[data-h2]')); });
   document.addEventListener('keydown', function (ev) { if (ev.key !== 'Enter' && ev.key !== ' ') return; var t = ev.target && ev.target.closest && ev.target.closest('[data-h2][role="link"]'); if (t && t.tagName !== 'BUTTON') activate(ev, t); });
   var app = $('appScreen');
   if (app && window.MutationObserver) new MutationObserver(function () { if (!app.classList.contains('show') || !authorized()) { if ($('h2Side') || app.classList.contains('h2-on')) scrub(); } }).observe(app, { attributes: true, attributeFilter: ['class'] });

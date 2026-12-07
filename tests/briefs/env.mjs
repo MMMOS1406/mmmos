@@ -12,6 +12,7 @@ create table app_settings(key text primary key, value text, updated_at timestamp
 create table ceo_auth_config(key text primary key, value text, updated_at timestamptz default now());
 create table packages(id bigserial primary key, package_id text unique, task_id text, engine text, title text, mood text, content_type text, platform text, status text, youtube_video_id text, full_package text, lyrics text, suno_prompt text, notes text, generated_at timestamptz default now(), created_at timestamptz default now(), tiktok_video_id text, instagram_reel_id text, cross_platform_status text, upload_sync_status text, engagement_score numeric);
 create table youtube_channels(id bigserial primary key, channel_id text, title text, mmm_engine text, subscribers int, total_views bigint, total_videos int, updated_at timestamptz default now());
+create table youtube_videos(id bigserial primary key, video_id text, channel_id text, title text, published_at timestamptz, view_count bigint, like_count bigint, comment_count bigint, ctr numeric, impressions bigint);
 create table youtube_videos_analytics(id bigserial primary key, video_id text, channel_id text, title text, views int, view_count int, retention_pct numeric, avg_view_duration_sec int, watch_time_min numeric, subs_gained int, published_at timestamptz, synced_at timestamptz, analytics_synced_at timestamptz);
 `;
 export async function startEnv({ port = 0, publicDir = path.join(repo, 'public') } = {}) {
@@ -25,7 +26,7 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
   for (const stmt of [helpers, fn]) { try { await db.exec(stmt); } catch (e) { for (const s of stmt.split(/\n(?=create )/i)) { try { await db.exec(s); } catch (_) {} } } }
   const have = await db.query("select 1 from pg_proc where proname='mmm_state_save'"); if (!have.rows.length) throw new Error('the real mmm_state_save function could not be created');
   for (const [k, v] of [['ceo_session_secret_production', 'iso-session-secret-' + H('x').slice(0, 16)], ['ceo_pin_hash_production', H(PINS.ceo)], ['operator_pin_hash_production', H(PINS.va)], ['family_pin_hash_production', H(PINS.family)]]) await db.query('insert into ceo_auth_config(key,value) values($1,$2)', [k, v]);
-  const cols = {}; for (const t of ['app_settings', 'ceo_auth_config', 'packages', 'youtube_channels', 'youtube_videos_analytics']) cols[t] = (await db.query('select column_name from information_schema.columns where table_name=$1', [t])).rows.map((r) => r.column_name);
+  const cols = {}; for (const t of ['app_settings', 'ceo_auth_config', 'packages', 'youtube_channels', 'youtube_videos', 'youtube_videos_analytics']) cols[t] = (await db.query('select column_name from information_schema.columns where table_name=$1', [t])).rows.map((r) => r.column_name);
   const store = new Map(); const log = [];
 
   // ── PostgREST-compatible adapter ──

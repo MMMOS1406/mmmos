@@ -114,7 +114,7 @@ check('data quality: missing day, window offset, traffic coverage and small-samp
 // production metadata is authoritative where it exists
 const fm = new Map([['L1', 'long'], ['L2', 'mix'], ['S1', 'short'], ['S2', 'short'], ['L3', 'long']]);
 const clp = classifyVideos(VR3, base().formats, fm);
-check('production package metadata overrides the estimate (mix counts as long) and agreement with the estimate is counted', clp.rows.find((r) => r.id === 'L2').type === 'long' && clp.rows.find((r) => r.id === 'L2').source === 'production' && clp.production.compared === 5 && clp.production.agree === 5);
+check('production metadata overrides the estimate; a Mix is its own format (CEO order 2026-12-06: never counted as a Long song) and agreement with the estimate is counted', clp.rows.find((r) => r.id === 'L2').type === 'mix' && clp.rows.find((r) => r.id === 'L2').source === 'production' && clp.production.compared === 5 && clp.production.agree === 5);
 const fmBad = new Map([['L1', 'short']]);
 check('a production label that contradicts the estimate is surfaced (agreement < compared)', (() => { const c = classifyVideos(VR3, base().formats, fmBad); return c.production.compared === 1 && c.production.agree === 0 && c.rows.find((r) => r.id === 'L1').type === 'short'; })());
 
