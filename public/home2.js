@@ -133,6 +133,7 @@
       '.ov-rule{border-top:1px solid #2B313D;margin:2px 0 12px}.ov-lab{font:700 11px "JetBrains Mono",monospace;letter-spacing:1.3px;color:#929BAA;margin-bottom:8px}',
       '.ov-met{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin:16px 0 14px;flex:1}.ov-lab2{font-size:13px;color:#929BAA}.ov-big{font-size:38px;font-weight:800;line-height:1.1;margin:4px 0 4px;letter-spacing:-.5px}.ov-chg{font-size:14px;font-weight:700}.ov-chg span{font-weight:400;color:#929BAA;font-size:12px}.ov-mute{color:#929BAA}.ov-per{font-size:11.5px;color:#929BAA;margin-top:3px}.ov-note{font-size:13px;color:#929BAA;margin:10px 0}',
       '.ov-foot{font-size:13px;color:#929BAA;display:flex;gap:6px;align-items:center}.ov-foot b{color:#f59e0b;font-weight:700}.ov-stale{color:#c9a24a}',
+      '.ov-pf{font-size:22px;font-weight:800;margin:2px 0 10px}.ov-itiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}.ov-it{background:#161C28;border:1px solid #2B313D;border-radius:12px;padding:9px 10px;min-width:0}.ov-il{font-size:12px;color:#C8CFDB}.ov-iv{font-size:24px;font-weight:800;line-height:1.15;margin-top:2px;overflow-wrap:anywhere}.ov-in{font-size:11px;color:#929BAA;margin-top:2px}.ov-spk{display:flex;align-items:center;justify-content:center}.ov-spk svg{width:100%;height:54px}.ov-inv .ov-id{margin:10px 0 8px}',
       '.ov-legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px;border:1px solid #2B313D;border-radius:14px;padding:10px 14px;background:#0d111a}.ov-legend div{display:flex;align-items:center;gap:8px;font-size:12px;color:#929BAA;flex-wrap:wrap}.ov-legend i{width:12px;height:12px;border-radius:50%;flex:0 0 12px}.ov-legend b{color:#F2F4F8;font-size:14px}@media(max-width:700px){.ov-legend{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-title{font-size:28px}.ov-big{font-size:32px}}',
       '.h2f-msg{font-size:12px;color:#c3cde6;margin-top:6px}.h2f-ex{font-size:14px;color:var(--dim)}',
       '.h2s-tg{margin-top:8px}.h2s-tg>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--gold);padding:8px 0}.h2s-tgb{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.h2s-tgb>.h2s-r,.h2s-tgb>.h2f-b,.h2s-tgb>.h2s-tgm{grid-column:1/-1}.h2s-tl{display:grid;gap:3px;font-size:11px;color:var(--dim)}.h2s-tl select,.h2s-tl input{min-height:40px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);padding:0 8px;font-size:14px;font-family:inherit;min-width:0;width:100%}',
@@ -715,14 +716,26 @@
       '<div><div class="ov-lab2">Net subscribers</div><div class="ov-big">' + (f.net === null ? '—' : (f.net > 0 ? '+' : f.net < 0 ? '−' : '') + Math.abs(f.net)) + '</div>' + sChange + '</div></div>' +
       '<div class="ov-rule"></div><div class="ov-foot' + (f.stale ? ' ov-stale' : '') + '">' + through + '</div></section>';
   }
+  function ovLocalDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  // The Investment card (CEO order 2026-12-07): reads the saved manual ledger on every draw, so the homepage always reflects the saved records. CEO-entered figures, labelled as such.
   function ovInvestCard() {
-    return '<section class="ov-card" data-h2="invest" role="link" tabindex="0" aria-label="Open Investment" data-biz="investment">' +
-      '<div class="ov-top"><span class="ov-cat">' + BAR_BADGE + '<span>INVESTMENT</span></span><span class="ov-pill ov-on"><i></i>Active</span></div>' +
-      '<div class="ov-id"><div class="ov-ic">' + OV_ICON.invest + '</div><div><h3>Investment</h3><div class="ov-desc">Long-term portfolio</div></div></div><div class="ov-rule"></div>' +
-      '<div class="ov-lab">BUSINESS HEALTH</div><span class="ov-pill ov-grey">– Not Connected</span>' +
-      '<div class="ov-met"><div><div class="ov-lab2">Portfolio Value</div><div class="ov-big">—</div><div class="ov-chg ov-mute">Awaiting connection</div></div><div><div class="ov-lab2">Performance</div><div class="ov-big">—</div><div class="ov-chg ov-mute">No verified data</div></div></div>' +
-      '<div class="ov-rule"></div><div class="ov-foot">Data source not connected</div></section>';
+    var s = null; try { var L = typeof D !== 'undefined' && D && D.portfolio ? D.portfolio.ledger : null; s = window.InvLedger ? window.InvLedger.summary(L, ovLocalDay()) : null; } catch (e) { s = null; }
+    var ok = s && s.state === 'ok', col = !ok ? '#929BAA' : s.status === 'positive' ? '#72D5A0' : s.status === 'negative' ? '#F18B8B' : '#929BAA';
+    var word = !ok ? 'Unavailable' : s.status === 'positive' ? 'Positive return' : s.status === 'negative' ? 'Negative return' : 'No change', arrow = !ok ? '–' : s.status === 'positive' ? '▲' : s.status === 'negative' ? '▼' : '–';
+    var money0 = function (n) { return '$' + Math.round(Math.abs(n)).toLocaleString('en-US'); }, sg = function (n, f) { return (n > 0 ? '+' : n < 0 ? '−' : '') + f(n); };
+    var why = !s || s.state === 'none' ? 'Nothing entered yet' : s.state === 'incomplete' ? 'Price missing: ' + s.missing.join(', ') : '';
+    var T = function (l, v, c, n) { return '<div class="ov-it"><div class="ov-il">' + l + '</div><div class="ov-iv" style="color:' + c + '">' + v + '</div>' + (n ? '<div class="ov-in">' + esc(n) + '</div>' : '') + '</div>'; };
+    var spark = '';
+    if (s && s.spark && s.spark.length >= 2) { var mn = Math.min.apply(null, s.spark), mx = Math.max.apply(null, s.spark), rg = mx - mn || 1, W = 150, H = 54, pts = s.spark.map(function (v, i) { return (4 + i * (W - 8) / (s.spark.length - 1)).toFixed(1) + ',' + (H - 6 - (v - mn) / rg * (H - 14)).toFixed(1); }).join(' '); var sc = s.spark[s.spark.length - 1] >= s.spark[0] ? '#72D5A0' : '#F18B8B'; spark = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true" data-ov-spark><polyline points="' + pts + '" fill="none" stroke="' + sc + '" stroke-width="2.4" stroke-linejoin="round"/></svg>'; }
+    else spark = '<div class="ov-in" style="padding:10px 0">No history recorded yet</div>';
+    return '<section class="ov-card ov-inv" data-h2="invest" role="link" tabindex="0" aria-label="Open Investment" data-biz="investment">' +
+      '<div class="ov-top"><span class="ov-cat">' + BAR_BADGE + '<span style="color:#D7B66A">INVESTMENT</span></span><span class="ov-pill ov-on"><i></i>Active</span></div>' +
+      '<div class="ov-id"><div><h3>Investment</h3><div class="ov-desc">Long-term portfolio</div></div></div><div class="ov-rule"></div>' +
+      '<div class="ov-lab">PORTFOLIO PERFORMANCE</div><div class="ov-pf" data-inv-status="' + (ok ? s.status : 'unavailable') + '" style="color:' + col + '">' + arrow + ' ' + word + '</div>' +
+      '<div class="ov-itiles">' + T('Portfolio value', ok ? money0(s.value) : '—', ok ? '#F2F4F8' : '#929BAA', ok ? '' : why) + T('Unrealized gain', ok && s.gain != null ? sg(s.gain, money0) : '—', col, '') + T('Unrealized return', ok && s.pct != null ? sg(s.pct, function (n) { return Math.abs(n).toFixed(1) + '%'; }) : '—', col, '') + '<div class="ov-it ov-spk">' + spark + '</div></div>' +
+      '<div class="ov-rule"></div><div class="ov-foot">Manual data · ' + (s && s.lastUpdated ? 'Last updated ' + esc(dShort2(s.lastUpdated)) : 'none entered yet') + '</div></section>';
   }
+  function dShort2(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(iso || '')); return m ? MONS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : '—'; }
   // What YouTube data is collected, pending verification, or unavailable for this business — stated plainly; nothing is estimated.
   function capPanel(m) {
     if (!m || !m.items) return '';
@@ -741,7 +754,7 @@
   }
   function homePage() {
     expSync();   // keeps a running test's task tags current (idempotent); unchanged
-    var legend = [['#72D5A0', 'Growing', 'Performance increasing'], ['#D7B66A', 'Stable', 'Performance steady'], ['#F18B8B', 'Declining', 'Performance decreasing'], ['#8CB9F5', 'Monitoring', 'Trend not yet clear'], ['#929BAA', 'Not Connected', 'Data not available']].map(function (l) { return '<div><i style="background:' + l[0] + '"></i><b>' + l[1] + '</b><span>' + l[2] + '</span></div>'; }).join('');
+    var legend = [['#72D5A0', 'Growing', 'Performance increasing'], ['#D7B66A', 'Stable', 'Performance steady'], ['#F18B8B', 'Declining', 'Performance decreasing'], ['#8CB9F5', 'Monitoring', 'Trend not yet clear'], ['#929BAA', 'Unavailable', 'No data entered']].map(function (l) { return '<div><i style="background:' + l[0] + '"></i><b>' + l[1] + '</b><span>' + l[2] + '</span></div>'; }).join('');
     return '<div class="ov-wrap"><h1 class="ov-title">Business <em>Overview</em></h1><div class="ov-sub">3 active businesses</div><div class="ov-grid">' + ovBizCard('silk_road_voices') + ovBizCard('srv_studio') + ovInvestCard() + '</div><div class="ov-legend">' + legend + '</div></div>';
   }
   function overviewPage(engine) {
@@ -763,34 +776,10 @@
       '<div class="h2-title" style="margin-bottom:6px">Investment</div>' +
       '<div class="h2-tabs" role="tablist">' + INV_TABS.map(function (t) { return '<button type="button" role="tab" data-h2="inv:' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '"' + (t[0] === tab ? ' aria-selected="true"' : '') + '>' + t[1] + '</button>'; }).join('') + '</div></div>';
   }
-  function invNote(t) { return '<div class="h2-sm" style="margin-top:8px;line-height:1.5">' + t + '</div>'; }
-  function invFigure(key, fmt) { return verifiedFigure(key, fmt); }
+  // The four existing Investment tabs, from the CEO-entered ledger (public/finance/invManual.js). Admin only (this whole shell is). Nothing is connected to any brokerage.
   function invPage(tab) {
-    var c = finCtx(), V = FV(); var F = function () { return computeFinanceState(); };
-    var srcs = c && V ? V.sources(c, null, Date.now()) : [];
-    var rh = srcs.filter(function (r) { return r.id === 'robinhood'; })[0];
-    var preserved = c && V ? V.preservedHtml(c) : '';
-    var iso = '<div class="h2-card"><h3>Isolation</h3><div class="h2-sm" style="line-height:1.5">Investment is a separate business. No music-business task, package, channel or analytics figure appears here, and investment performance is never counted as business revenue or household income. Household figures typed from Rocket Money (Finance) are never used or added here, and nothing here is added to them.</div></div>';
-    if (tab === 'holdings') {
-      return '<div class="h2-wrap"><div class="h2-card" id="h2InvHold"><h3>Holdings and balances</h3>' + row('Total value', invFigure('investmentValue', function () { return money(F().portfolioTotal); })) +
-        invNote('Holdings and balances appear only from a connected read-only source with a known sync date. Nothing typed in, reconstructed or defaulted is shown. Nothing is connected today.') + preserved + '</div></div>';
-    }
-    if (tab === 'performance') {
-      return '<div class="h2-wrap"><div class="h2-card" id="h2InvPerf"><h3>Performance</h3>' + row('Market gain / loss (not income)', nv('investmentGain').split('<div')[0]) +
-        invNote('Market gain or loss is investment performance. It is <b>not</b> earned income, not household income and not business revenue, and it is never added to machine income. Performance appears only from verified source data with a stated reporting period.') + '</div>' + iso + '</div>';
-    }
-    if (tab === 'connection') {
-      return '<div class="h2-wrap"><div class="h2-card" id="h2InvConn"><h3>Connection — CEO-controlled, read-only</h3>' +
-        '<div class="h2-sm" style="margin-bottom:8px"><b>Status: ' + esc(rh && rh.state !== 'unavailable' ? rh.state : 'Not connected') + '.</b> No account has been connected and no vendor account has been created.</div>' +
-        '<div class="h2-sm" style="line-height:1.6"><b>Planned route:</b> SnapTrade Personal, Robinhood by OAuth. SnapTrade lists Robinhood as read-only: it cannot place trades. The connection is requested as <b>read</b> only; trading is never requested.<br>' +
-        '<b>Steps (each needs your explicit go-ahead):</b> 1) authorize creating the SnapTrade account and confirm the written cost terms; 2) engineering prepares the read-only link page; 3) <b>you</b> open the link and approve on Robinhood\'s own screen; 4) engineering verifies holdings, balances and the sync date, then you decide whether to keep it.<br>' +
-        '<b>Stop rules:</b> abort if any screen asks for a Robinhood password, a trading permission, or a payment method.<br>' +
-        '<b>Requirements before any connection (none is done):</b> (1) you authorize creating the SnapTrade account and obtain written Personal-plan terms; (2) the existing encrypted credential vault seals SnapTrade\'s per-user secret — no new secret store; (3) the link is requested as read-only (connection type read) with no trade permission; (4) you open the link and approve on Robinhood\'s own screen; (5) you compare the first holdings, balances and sync date with the Robinhood app before any figure is shown. Until then every Investment figure says "No verified data".<br>' +
-        '<b>Freshness:</b> SnapTrade documents holdings once per day on daily plans and transactions once per day, so this is a daily snapshot, not live. <b>Cost:</b> Personal is listed as free for your own accounts, but SnapTrade also says personal access is free "for a limited time" with no end date, so written confirmation of the terms is required before connecting.</div></div>' + iso + '</div>';
-    }
-    return '<div class="h2-wrap"><div class="h2-grid c2"><div class="h2-card" id="h2InvOv"><h3>Investment — status</h3>' +
-      row('Value', invFigure('investmentValue', function () { return money(F().portfolioTotal); })) + row('Market gain / loss (not income)', nv('investmentGain').split('<div')[0]) + row('Data source', esc(rh ? (rh.state === 'unavailable' ? 'Not connected' : rh.state) : 'Not connected'), 'inv:connection') +
-      invNote('No value is shown until a read-only source is connected and verified.') + preserved + '</div>' + iso + '</div></div>';
+    var M = window.InvManual; if (!M) return '<div class="h2-wrap"><div class="h2-card"><h3>Investment</h3><div class="h2-sm">The Investment pages could not be loaded.</div></div></div>';
+    return tab === 'holdings' ? M.holdings() : tab === 'performance' ? M.performance() : tab === 'connection' ? M.connection() : M.overview();
   }
   function openInvest(tab) {
     tab = INV_TABS.some(function (t) { return t[0] === tab; }) ? tab : 'overview';
@@ -868,7 +857,7 @@
   var app = $('appScreen');
   if (app && window.MutationObserver) new MutationObserver(function () { if (!app.classList.contains('show') || !authorized()) { if ($('h2Side') || app.classList.contains('h2-on')) scrub(); } }).observe(app, { attributes: true, attributeFilter: ['class'] });
   document.addEventListener('toggle', function (e) { var t = e.target; if (t && t.classList && t.classList.contains('h2s-det')) { var sec = t.closest ? t.closest('section.h2d') : null; if (sec && sec.dataset.biz) { H.det = H.det || {}; H.det[sec.dataset.biz] = t.open; } } }, true);   // keep the Detailed analytics area open across repaints (an action inside it must not collapse it)
-  window.Home2 = { active: active, go: go, panel: analyticsPanel, sync: expSync };
+  window.Home2 = { active: active, go: go, panel: analyticsPanel, sync: expSync, invRepaint: function () { if (S.cur === 'invest') openInvest(S.invTab || 'overview'); } };
   style();
   if (active() && $('appScreen') && $('appScreen').classList.contains('show')) window.renderTab('home');
 })();
