@@ -38,7 +38,7 @@
     });
     Object.keys(raw.snaps || {}).forEach(function (d) {
       var s = raw.snaps[d]; if (!isDay(d) || !s || !isNum(s.value) || s.value < 0) return;
-      L.snaps[d] = { date: d, value: s.value, contrib: isNum(s.contrib) ? s.contrib : null, at: typeof s.at === 'string' ? s.at : null, prev: Array.isArray(s.prev) ? s.prev.slice(-10) : [] };
+      L.snaps[d] = { date: d, value: s.value, contrib: isNum(s.contrib) ? s.contrib : null, src: s.src === 'prices' ? 'prices' : 'manual', at: typeof s.at === 'string' ? s.at : null, prev: Array.isArray(s.prev) ? s.prev.slice(-10) : [] };
     });
     return L;
   }
@@ -160,8 +160,32 @@
     v = v === '' || v == null ? NaN : Number(v); if (!isNum(v) || v < 0) return { error: 'Enter the actual portfolio value on that date (zero or more).' };
     c = c === '' || c == null ? null : Number(c); if (c !== null && !isNum(c)) return { error: 'Net contributions must be a number, or left empty if unknown.' };
     var L = clone(normalize(raw)), old = L.snaps[d], replaced = !!old;
-    var s = { date: d, value: v, contrib: c, at: nowIso, prev: old ? (old.prev || []).concat([{ at: old.at, value: old.value, contrib: old.contrib }]).slice(-10) : [] };
+    var s = { date: d, value: v, contrib: c, src: input && input.src === 'prices' ? 'prices' : 'manual', at: nowIso, prev: old ? (old.prev || []).concat([{ at: old.at, value: old.value, contrib: old.contrib, src: old.src }]).slice(-10) : [] };
     L.snaps[d] = s; return { ledger: stamp(L, nowIso), replaced: replaced };
+  }
+  // The value of the portfolio on ONE date, only when it can be stated honestly: the holdings are those held ON that date (never today's holdings for an earlier date), every one of them
+  // has a market price recorded for exactly that date, and the cash balance is consistent. Otherwise: not available, with the reason.
+  function valuationFor(raw, date, today) {
+    if (!isDay(date) || date > today) return { ok: false, reason: 'date' };
+    if (date < INCEPTION) return { ok: false, reason: 'before_2021' };
+    var L = normalize(raw), c = compute(L, date), t = c.totals;
+    if (!t.hasData || (!c.holdings.length && !t.cashTracked)) return { ok: false, reason: 'no_holdings' };
+    if (t.problems.length) return { ok: false, reason: 'ledger_problem', detail: t.problems[0].msg };
+    var missing = c.holdings.filter(function (h) { return h.priceDate !== date; }).map(function (h) { return h.symbol; });
+    if (missing.length) return { ok: false, reason: 'prices', missing: missing };
+    if (t.cashShortfall) return { ok: false, reason: 'cash' };
+    if (t.portfolioValue == null) return { ok: false, reason: 'incomplete' };
+    return { ok: true, value: t.portfolioValue, contrib: t.netContributions };
+  }
+  // After a complete set of prices is saved: record (or update) the dated snapshot. A snapshot the CEO typed by hand is never replaced by this; an earlier automatic one for the same date is updated
+  // and its previous value kept in its revision history.
+  function autoSnapshot(raw, date, today, nowIso) {
+    var v = valuationFor(raw, date, today); if (!v.ok) return { skipped: v };
+    var L = normalize(raw), ex = L.snaps[date];
+    if (ex && ex.src !== 'prices') return { skipped: { reason: 'manual_exists', value: ex.value } };
+    var r = upsertSnapshot(L, { date: date, value: v.value, contrib: v.contrib, src: 'prices' }, today, nowIso);
+    if (r.error) return { skipped: { reason: 'invalid', detail: r.error } };
+    return { ledger: r.ledger, replaced: r.replaced, value: v.value, contrib: v.contrib };
   }
   function removeSnapshot(raw, date, nowIso) {
     var L = clone(normalize(raw)); if (!L.snaps[date]) return { error: 'That snapshot no longer exists.' };
@@ -223,6 +247,6 @@
     return out;
   }
 
-  root.InvLedger = { TYPES: TYPES, ASSET_TYPES: ASSET_TYPES, INCEPTION: INCEPTION, empty: empty, normalize: normalize, checkTx: checkTx, compute: compute, addTx: addTx, editTx: editTx, voidTx: voidTx, restoreTx: restoreTx, setPrices: setPrices, upsertSnapshot: upsertSnapshot, removeSnapshot: removeSnapshot,
+  root.InvLedger = { TYPES: TYPES, ASSET_TYPES: ASSET_TYPES, INCEPTION: INCEPTION, empty: empty, normalize: normalize, checkTx: checkTx, compute: compute, addTx: addTx, editTx: editTx, voidTx: voidTx, restoreTx: restoreTx, setPrices: setPrices, upsertSnapshot: upsertSnapshot, valuationFor: valuationFor, autoSnapshot: autoSnapshot, removeSnapshot: removeSnapshot,
     series: series, aggregate: aggregate, snapshotGain: snapshotGain, change: change, summary: summary, priceOf: function (raw, sym, asOf) { return priceOf(normalize(raw), String(sym).toUpperCase(), asOf); }, isDay: isDay };
 })(typeof window !== 'undefined' ? window : globalThis);
