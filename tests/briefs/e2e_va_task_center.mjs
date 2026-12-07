@@ -20,12 +20,12 @@ browser = await launch();
 const center = (page) => page.evaluate(() => (document.querySelector('[data-tc-center]') || {}).innerText || '');
 const ready = (page) => page.waitForSelector('[data-tc-center][data-tc-state="ready"]', { timeout: 20000 });
 const press = async (page, action, extra = '') => { await page.waitForSelector(`[data-tc-center] [data-tc="${action}"]${extra}`, { timeout: 15000 }); await page.click(`[data-tc-center] [data-tc="${action}"]${extra}`); await sleep(900); };
-const above = (page) => page.evaluate(() => { const c = document.querySelector('[data-tc-center]'); const op = [...document.querySelectorAll('div')].find((d) => d.childElementCount === 0 && d.textContent.includes('OPERATOR MODE')); return !!(c && op && (c.compareDocumentPosition(op) & Node.DOCUMENT_POSITION_FOLLOWING) && c.getBoundingClientRect().top < op.getBoundingClientRect().top); });
+const above = (page) => page.evaluate(() => { const c = document.querySelector('[data-tc-center]'); const op = document.querySelector('[data-production-card]'); return !!(c && op && (c.compareDocumentPosition(op) & Node.DOCUMENT_POSITION_FOLLOWING) && c.getBoundingClientRect().top < op.getBoundingClientRect().top); });
 
 /* ── CEO writes the task ── */
 const ceo = await open(browser, env, { width: 1280, height: 900 });
 await signIn(ceo.page, 'ceo'); await ceo.page.evaluate(() => renderTab('tasks')); await ready(ceo.page);
-check('Admin: the VA Task Center is shown above Operator Mode', await above(ceo.page));
+check('Admin: the VA Task Center is shown above the production cards', await above(ceo.page));
 check('both business views exist, SRV Farsi and SRV Studio', /SRV Farsi/.test(await center(ceo.page)) && /SRV Studio/.test(await center(ceo.page)));
 await press(ceo.page, 'biz', '[data-biz="srv_studio"]'); await ready(ceo.page); await press(ceo.page, 'new');
 await ceo.page.type('[data-tc-f="title"]', TASK.title);
@@ -49,7 +49,7 @@ check('CEO approves it', true); await shot(ceo.page, '2-admin-approved');
 await va.context.close(); va = await open(browser, env, { width: 390, height: 844 });
 await signIn(va.page, 'operator'); await ready(va.page); await press(va.page, 'biz', '[data-biz="srv_studio"]'); await ready(va.page);
 let t = await center(va.page);
-check('fresh VA login: the approved task is there, Pending, above Operator Mode', t.includes(TASK.title) && /Pending/i.test(t) && await above(va.page), t.slice(0, 200));
+check('fresh VA login: the approved task is there, Pending, above the production cards', t.includes(TASK.title) && /Pending/i.test(t) && await above(va.page), t.slice(0, 200));
 check('VA has no create, edit, approve or cancel controls', await va.page.evaluate(() => !document.querySelector('[data-tc-center] [data-tc="new"], [data-tc-center] [data-tc="edit"], [data-tc-center] [data-tc="approve"], [data-tc-center] [data-tc="cancel"]')));
 await va.page.evaluate(() => { document.querySelector('[data-tc-center] details').open = true; });
 check('the full instructions are readable', (await center(va.page)).includes(TASK.instructions.split('\n')[0]));
@@ -84,7 +84,7 @@ check('the running-test card keeps its test instruction and applies no VA task',
 await press(ceo.page, 'cancel'); await ceo.page.waitForFunction(() => /Cancelled/.test(document.querySelector('[data-tc-center]').innerText), { timeout: 15000 });
 await va.context.close(); va = await open(browser, env); await signIn(va.page, 'operator'); await ready(va.page); await press(va.page, 'biz', '[data-biz="srv_studio"]'); await ready(va.page);
 check('after cancellation the VA no longer sees the task', /No approved tasks/.test(await center(va.page)));
-check('Operator Mode still renders underneath', /OPERATOR MODE/.test(await va.page.evaluate(() => document.body.innerText)));
+check('the production cards still render underneath', await va.page.evaluate(() => document.querySelectorAll('[data-production-card]').length === 2));
 check('no page errors on either side', ceo.errors.length === 0 && va.errors.length === 0, ceo.errors.concat(va.errors).join(' | '));
 check('nothing left the isolated environment', !env.log.some((x) => x.startsWith('refused outbound')));
 await browser.close(); await env.stop();

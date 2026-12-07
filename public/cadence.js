@@ -115,6 +115,15 @@
     return rows.sort(function (a, b) { return rank[a.state] - rank[b.state] || (a.state === 'deferred' ? String(a.next || '9').localeCompare(String(b.next || '9')) : 0) || a.pos - b.pos; });
   }
   function nextActionable(tasks, name, ctx) { return ordered(tasks, ctx).filter(function (r) { return r.state === 'actionable' && r.task.engine === name; }).map(function (r) { return r.task; })[0] || null; }
+  // What the production card recommends for a business (CEO order 2026-12-07): the first OPEN task in the weekly sequence, whether it is ready or waiting.
+  // After a Long is scheduled this is its Short; if that Long is not public yet the Short is shown as waiting. A new Long or a Mix that happens to be ready never replaces it
+  // (the VA can still open other valid work by choosing its type inside the task). Pure: it only reads what the tasks record.
+  function recommended(tasks, name, ctx) {
+    var t = queue(tasks).filter(function (x) { return x.engine === name; })[0];
+    if (!t) return null;
+    var s = standing(t, tasks, ctx);
+    return { task: t, state: s.state, why: s.why, next: s.next, on: s.on };
+  }
   function nextDeferred(tasks, name, ctx) { return ordered(tasks, ctx).filter(function (r) { return r.state === 'deferred' && r.task.engine === name; })[0] || null; }
 
   // input: { now: Date (company day), tasks: [...], slots: {}, channels: { name: { paused, shortsOn, mixOn } },
@@ -184,5 +193,5 @@
   }
 
   var REASONS = { business_paused: 'the business is paused', shorts_not_switched_on: 'Shorts are not switched on', mix_not_switched_on: 'the Mix builder is not switched on', queue_full: 'two Longs are still open' };
-  root.MMMCadence = { plan: plan, queue: queue, nextTask: nextTask, standing: standing, ordered: ordered, nextActionable: nextActionable, nextDeferred: nextDeferred, formatOf: formatOf, isOpen: isOpen, isTest: isTest, isCancelled: isCancelled, pairedLongId: pairedLongId, cycleOf: cycleOf, periodOf: periodOf, fourthWeekOf: fourthWeekOf, weekKey: weekKey, monthKey: monthKey, isoDay: isoDay, CHANNELS: CHANNELS, REASONS: REASONS };
+  root.MMMCadence = { plan: plan, queue: queue, nextTask: nextTask, standing: standing, ordered: ordered, nextActionable: nextActionable, recommended: recommended, nextDeferred: nextDeferred, formatOf: formatOf, isOpen: isOpen, isTest: isTest, isCancelled: isCancelled, pairedLongId: pairedLongId, cycleOf: cycleOf, periodOf: periodOf, fourthWeekOf: fourthWeekOf, weekKey: weekKey, monthKey: monthKey, isoDay: isoDay, CHANNELS: CHANNELS, REASONS: REASONS };
 })(typeof window !== 'undefined' ? window : globalThis);
