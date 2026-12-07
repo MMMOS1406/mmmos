@@ -29,7 +29,7 @@ try {
   ok('A1 SIDEBAR: Investment is a standalone business between SRV Studio and Analytics; SRV Farsi displays as Silk Road Voices and SRV English as SRV Studio', JSON.stringify(side.map((s) => s.label)) === JSON.stringify(['Home', 'Silk Road Voices', 'SRV Studio', 'Investment', 'Analytics', 'Finance', 'Engineering', 'Integrations', 'Access / Settings']), side.map((s) => s.label));
   ok('A2 IDENTIFIERS PRESERVED: the SRV Studio button still targets the stored identifier "SRV English" (so tasks, packages, analytics and publishing keep working)', side.find((s) => s.label === 'SRV Studio').id === 'biz:SRV English');
   const homeT = await page.evaluate(() => document.getElementById('mainContent').innerText.replace(/\s+/g, ' '));
-  ok('A3 HOME: three business cards (SRV Farsi, SRV Studio, Investment); "Investment Engine" no longer appears anywhere in the CEO views', /Business Decision Center/i.test(homeT) && !/Investment Engine/i.test(homeT), homeT.slice(Math.max(0, homeT.search(/Investment Engine/i) - 80), homeT.search(/Investment Engine/i) + 80));
+  ok('A3 HOME: three business cards (SRV Farsi, SRV Studio, Investment); "Investment Engine" no longer appears anywhere in the CEO views', /Business Overview/i.test(homeT) && !/Investment Engine/i.test(homeT), homeT.slice(Math.max(0, homeT.search(/Investment Engine/i) - 80), homeT.search(/Investment Engine/i) + 80));
   await page.evaluate(() => Home2.go('biz:SRV English')); await sleep(700);
   const ws = await page.evaluate(() => document.getElementById('mainContent').innerText.replace(/\s+/g, ' '));
   ok('A4 SRV STUDIO workspace heading and breadcrumb say SRV Studio', /Home › SRV Studio › Overview/.test(ws) && /SRV Studio — status/.test(ws), ws.slice(0, 200));

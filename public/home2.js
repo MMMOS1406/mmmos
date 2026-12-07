@@ -124,9 +124,16 @@
       '.h2f-ol{margin:0;padding:0;list-style:none;display:grid;gap:7px}.h2f-ol li{font-size:14px;line-height:1.4;border-left:3px solid var(--gold);padding:2px 0 2px 10px}.h2f-ol b{color:var(--gold)}.h2f-keep{font-size:12px;color:var(--dim);margin-top:6px}',
       '.h2f-d{margin-top:12px;padding:10px 12px;border:1px solid rgba(201,168,76,.4);border-radius:10px;background:rgba(201,168,76,.06);font-size:14px;line-height:1.4}.h2f-d.none{border-color:var(--border);background:transparent;color:var(--dim)}.h2f-b{margin-top:8px;min-height:44px;width:100%;padding:10px 14px;border-radius:10px;border:1px solid var(--gold);background:rgba(201,168,76,.18);color:var(--gold);font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}.h2f-b:disabled{opacity:.5}',
       '.h2f-f{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--dim)}.h2f-f.stale span{color:#f59e0b}.h2f-a{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;color:var(--gold);font-weight:700;font-size:13px;text-decoration:none;cursor:pointer}',
-      '.h2dc-why{font-size:14px;line-height:1.4;color:#c3cde6;margin-top:8px}.h2dc-tag{font-size:10.5px;font-weight:700;color:var(--gold);border:1px solid var(--border);border-radius:999px;padding:1px 7px;white-space:nowrap}.h2dc-sm{font-size:12px;color:var(--dim);margin-top:3px}',
-      '.h2dc-d{margin-top:10px;padding:10px 12px;border:1px solid rgba(201,168,76,.4);border-radius:10px;background:rgba(201,168,76,.06)}.h2dc-dl{margin:8px 0 0;display:grid;gap:2px}.h2dc-dl dt{font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);margin-top:6px}.h2dc-dl dd{margin:0;font-size:13.5px;line-height:1.4}',
-      '.h2dc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.h2dc-def{margin-top:8px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
+      '.ov-wrap{background:#090C12;color:#F2F4F8;font-family:"Syne",sans-serif;padding:6px 2px 14px;max-width:1240px}.ov-title{margin:0;font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.5px}.ov-title em{font-style:normal;color:#D7B66A}.ov-sub{color:#929BAA;font-size:15px;margin:6px 0 16px}',
+      '.ov-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}@media(min-width:1000px){.ov-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}',
+      '.ov-card{background:#111620;border:1px solid #2B313D;border-radius:16px;padding:16px 16px 14px;min-width:0;cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s}.ov-card:hover,.ov-card:focus-visible{border-color:#D7B66A;outline:0}',
+      '.ov-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.ov-cat{display:flex;align-items:center;gap:8px;font:700 11px "JetBrains Mono",monospace;letter-spacing:1.4px;color:#929BAA}.ov-cat svg{width:24px;height:17px}',
+      '.ov-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #2B313D;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;white-space:nowrap;width:fit-content}.ov-on{color:#72D5A0;border-color:#72D5A0;background:#72D5A01f}.ov-on i{width:8px;height:8px;border-radius:50%;background:#72D5A0}.ov-grey{color:#929BAA;border-color:#929BAA;background:#929BAA1a}.ov-h{font-size:16px;padding:6px 14px}',
+      '.ov-id{display:flex;align-items:center;gap:12px;margin:12px 0 12px}.ov-ic{flex:0 0 56px;width:56px;height:56px;border:1px solid #2B313D;border-radius:14px;background:#161C28;display:flex;align-items:center;justify-content:center}.ov-ic svg{width:36px;height:36px}.ov-id h3{margin:0;font-size:21px;font-weight:800;line-height:1.15}.ov-desc{color:#929BAA;font-size:14px;margin-top:2px}',
+      '.ov-rule{border-top:1px solid #2B313D;margin:2px 0 12px}.ov-lab{font:700 11px "JetBrains Mono",monospace;letter-spacing:1.3px;color:#929BAA;margin-bottom:8px}',
+      '.ov-met{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin:16px 0 14px;flex:1}.ov-lab2{font-size:13px;color:#929BAA}.ov-big{font-size:38px;font-weight:800;line-height:1.1;margin:4px 0 4px;letter-spacing:-.5px}.ov-chg{font-size:14px;font-weight:700}.ov-chg span{font-weight:400;color:#929BAA;font-size:12px}.ov-mute{color:#929BAA}.ov-per{font-size:11.5px;color:#929BAA;margin-top:3px}.ov-note{font-size:13px;color:#929BAA;margin:10px 0}',
+      '.ov-foot{font-size:13px;color:#929BAA;display:flex;gap:6px;align-items:center}.ov-foot b{color:#f59e0b;font-weight:700}.ov-stale{color:#c9a24a}',
+      '.ov-legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px;border:1px solid #2B313D;border-radius:14px;padding:10px 14px;background:#0d111a}.ov-legend div{display:flex;align-items:center;gap:8px;font-size:12px;color:#929BAA;flex-wrap:wrap}.ov-legend i{width:12px;height:12px;border-radius:50%;flex:0 0 12px}.ov-legend b{color:#F2F4F8;font-size:14px}@media(max-width:700px){.ov-legend{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-title{font-size:28px}.ov-big{font-size:32px}}',
       '.h2f-msg{font-size:12px;color:#c3cde6;margin-top:6px}.h2f-ex{font-size:14px;color:var(--dim)}',
       '.h2s-tg{margin-top:8px}.h2s-tg>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--gold);padding:8px 0}.h2s-tgb{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.h2s-tgb>.h2s-r,.h2s-tgb>.h2f-b,.h2s-tgb>.h2s-tgm{grid-column:1/-1}.h2s-tl{display:grid;gap:3px;font-size:11px;color:var(--dim)}.h2s-tl select,.h2s-tl input{min-height:40px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);padding:0 8px;font-size:14px;font-family:inherit;min-width:0;width:100%}',
       '.h2f-dt{font-weight:700}.h2f-pl{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:3px}.h2f-pl li{font-size:12.5px;line-height:1.4;color:#c3cde6}.h2f-pl b{color:#e6ebf7;font-weight:700}.h2f-run{font-size:13px;line-height:1.4}.h2f-rec{font-size:12.5px;color:#c3cde6;margin-top:4px}.h2f-c.early{border-style:dashed}',
@@ -254,7 +261,6 @@
       if (ps.length) Promise.all(ps.map(function (x) { return Promise.resolve(x).catch(function () { return null; }); })).then(function () { done0(); }); else done0();
     };
     loadHome(done0);   // analytics cards (Analytics tab detail; own request)
-    loadDC(done0);   // Business Decision Center (CEO-only; Home repaints when it arrives)
     if (S.loading) return;
     if (S.data && Date.now() - S.at < 60000) { done(); return; }
     S.loading = true;
@@ -665,72 +671,59 @@
     var line = x.statusLine(tr, run.review_by ? dShort(run.review_by) : null);
     return '<div class="h2f-d none"><div class="h2f-run" dir="auto">' + esc(run.label) + ' — ' + esc(line) + '</div>' + (tr.recommendation.verdict !== 'pending' ? '<div class="h2f-rec">' + esc(tr.recommendation.text) + '</div>' : '') + '</div>';
   }
-  // ── Business Decision Center (CEO order 2026-12-06): the homepage shows each business as a decision page, never as an analytics dashboard ──
-  var DC = { at: 0, loading: false, views: null, err: null, msg: '', msgBiz: '', open: {} };
-  function dcTok() { var t = ''; try { t = (typeof _ceoGetSessionToken === 'function' && _ceoGetSessionToken()) || ''; } catch (e) { t = ''; } return t; }
-  function dcPost(action, body) {
-    var tok = dcTok();
-    return fetch('/api/ops?action=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MMM-CEO-Session': tok }, body: JSON.stringify(body || {}) })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); });
+  // ── Business Overview (CEO order 2026-12-07): three cards, nothing else. Reads the existing growth_report home card (already collected, verified data); writes nothing, decides nothing. ──
+  var MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function ovDate(iso, year) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(iso || '')); return m ? MONS[+m[2] - 1] + ' ' + (+m[3]) + (year ? ', ' + m[1] : '') : null; }
+  var OV_HEALTH = { growing: ['Growing', 'up', '#72D5A0'], stable: ['Stable', 'flat', '#D7B66A'], declining: ['Declining', 'down', '#F18B8B'], early: ['Monitoring', 'flat', '#8CB9F5'] };
+  var OV_ICON = {
+    silk_road_voices: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 36 L19 18 L26 27 L31 21 L42 36 Z" fill="#D7B66A"/><circle cx="33" cy="13" r="5" fill="#F2C97A"/></svg>',
+    srv_studio: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 28v-4a14 14 0 0 1 28 0v4" fill="none" stroke="#D7B66A" stroke-width="3.5" stroke-linecap="round"/><rect x="7" y="27" width="8" height="12" rx="3" fill="#D7B66A"/><rect x="33" y="27" width="8" height="12" rx="3" fill="#D7B66A"/><path d="M20 30v6M24 26v14M28 30v6" stroke="#D7B66A" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    invest: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="28" width="7" height="12" rx="1.5" fill="#D7B66A"/><rect x="20" y="21" width="7" height="19" rx="1.5" fill="#D7B66A"/><rect x="32" y="13" width="7" height="27" rx="1.5" fill="#D7B66A"/><path d="M8 20l12-8 8 5 12-10" fill="none" stroke="#F2C97A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' };
+  var YT_BADGE = '<svg viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#E5322D"/><path d="M11 5.5l8 4.5-8 4.5z" fill="#fff"/></svg>';
+  var BAR_BADGE = '<svg viewBox="0 0 24 20" aria-hidden="true"><rect x="2" y="10" width="4" height="8" fill="#D7B66A"/><rect x="9" y="5" width="4" height="13" fill="#D7B66A"/><rect x="16" y="1" width="4" height="17" fill="#D7B66A"/></svg>';
+  function ovNum(x) { return typeof x === 'number' && isFinite(x) ? Math.round(x).toLocaleString('en-US') : '—'; }
+  function ovPct(x) { return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x * 10) / 10).toFixed(1) + '%'; }
+  // Reads ONLY fields the existing report already carries. Nothing is estimated: without a comparable earlier period the card says so.
+  function ovFacts(key) {
+    var c = H.cards && H.cards[key];
+    if (!c) return { loading: !H.err, err: H.err };
+    if (c.state !== 'ok' || !c.kpis) return { unavailable: true, reason: c.reason || 'No analytics are stored for this business yet.' };
+    var k = c.kpis, org = k.organic || {}, sub = k.subscribers || {}, fr = c.freshness || {}, w = c.window || {}, code = c.view && c.view.state === 'ok' && c.view.status ? c.view.status.code : 'early';
+    var callable = code === 'growing' || code === 'stable' || code === 'declining';   // a percentage is shown only where the report itself can call a trend (enough organic volume, comparable earlier period)
+    var comp = callable && !!org.comparable && typeof org.delta_pct === 'number';
+    var net = typeof sub.net_28d === 'number' ? sub.net_28d : null, prev = typeof sub.prev_net_28d === 'number' ? sub.prev_net_28d : null;
+    var subDiff = comp && net !== null && prev !== null ? net - prev : null;
+    return { why: c.status && c.status.code === 'reset' ? 'earlier period not comparable (catalog was reset)' : 'too little data to call a trend', code: OV_HEALTH[code] ? code : 'early', views: typeof org.value === 'number' ? org.value : null, delta: comp ? org.delta_pct : null, net: net, subDiff: subDiff, from: w.from || null, to: w.to || null, through: fr.data_through || null, age: typeof fr.age_days === 'number' ? fr.age_days : null, stale: !!fr.stale };
   }
-  function loadDC(cb, force) {
-    if (DC.loading) return; if (!force && DC.views && Date.now() - DC.at < 60000) return;
-    if (!dcTok()) { DC.err = 'no_session'; return; }
-    DC.loading = true;
-    dcPost('growth_decision_center', {}).then(function (x) {
-      if (x.ok && x.j && Array.isArray(x.j.views)) { var m = {}; x.j.views.forEach(function (v) { if (v && v.business) m[v.business] = v; }); DC.views = m; DC.err = null; DC.at = Date.now(); }
-      else DC.err = String((x.j && (x.j.error || x.j.detail)) || 'error').slice(0, 40);
-    }).catch(function (e) { DC.err = String(e && e.message || e).slice(0, 40); })
-      .then(function () { DC.loading = false; try { cb && cb(); } catch (e) { } });
+  function ovBizCard(key) {
+    var engine = HBIZ[key], nm = dn(engine), desc = key === 'silk_road_voices' ? 'Persian Deep House' : 'Emotional Deep House', f = ovFacts(key);
+    var head = '<div class="ov-top"><span class="ov-cat">' + YT_BADGE + '<span>YOUTUBE</span></span><span class="ov-pill ov-on"><i></i>Active</span></div>' +
+      '<div class="ov-id"><div class="ov-ic">' + OV_ICON[key] + '</div><div><h3>' + esc(nm) + '</h3><div class="ov-desc">' + esc(desc) + '</div></div></div><div class="ov-rule"></div>';
+    var link = ' data-h2="biz:' + esc(engine) + '" role="link" tabindex="0" aria-label="Open ' + esc(nm) + '"';
+    if (f.loading || f.err || f.unavailable) {
+      var msg = f.loading ? 'Loading…' : f.err ? 'The figures could not be loaded (' + esc(f.err) + ').' : esc(f.reason);
+      return '<section class="ov-card"' + link + ' data-biz="' + key + '">' + head + '<div class="ov-lab">BUSINESS HEALTH</div><span class="ov-pill ov-grey">Not available</span><div class="ov-note">' + msg + '</div><div class="ov-rule"></div><div class="ov-foot">Data through: —</div></section>';
+    }
+    var hl = OV_HEALTH[f.code], arrow = { up: '▲', down: '▼', flat: '–' }[hl[1]];
+    var health = '<span class="ov-pill ov-h" style="color:' + hl[2] + ';border-color:' + hl[2] + ';background:' + hl[2] + '1f">' + arrow + ' ' + esc(hl[0]) + '</span>';
+    var period = f.from && f.to ? ovDate(f.from) + ' – ' + ovDate(f.to) : 'last 28 days';
+    var vChange = f.delta !== null ? '<div class="ov-chg" style="color:' + (f.delta < 0 ? '#F18B8B' : f.delta > 0 ? '#72D5A0' : '#929BAA') + '">' + (f.delta < 0 ? '▼ ' : f.delta > 0 ? '▲ ' : '– ') + ovPct(f.delta) + ' <span>vs previous 28 days</span></div>' : '<div class="ov-chg ov-mute">– Trend uncertain <span>' + esc(f.why) + '</span></div>';
+    var sChange = f.subDiff !== null ? '<div class="ov-chg" style="color:' + (f.subDiff > 0 ? '#72D5A0' : f.subDiff < 0 ? '#F18B8B' : '#929BAA') + '">' + (f.subDiff > 0 ? '▲ ' + f.subDiff + ' more' : f.subDiff < 0 ? '▼ ' + Math.abs(f.subDiff) + ' fewer' : '– same') + ' <span>than previous 28 days</span></div>' : '<div class="ov-chg ov-mute">– <span>' + esc(f.why) + '</span></div>';
+    var through = f.through ? 'Data through: ' + esc(ovDate(f.through, true)) + (f.stale && f.age !== null ? ' <b>· ' + f.age + ' days old</b>' : '') : 'Data through: not recorded';
+    return '<section class="ov-card"' + link + ' data-biz="' + key + '">' + head +
+      '<div class="ov-lab">BUSINESS HEALTH</div>' + health +
+      '<div class="ov-met"><div><div class="ov-lab2">Organic views (28 days)</div><div class="ov-big">' + ovNum(f.views) + '</div>' + vChange + '<div class="ov-per">' + esc(period) + '</div></div>' +
+      '<div><div class="ov-lab2">Net subscribers</div><div class="ov-big">' + (f.net === null ? '—' : (f.net > 0 ? '+' : f.net < 0 ? '−' : '') + Math.abs(f.net)) + '</div>' + sChange + '</div></div>' +
+      '<div class="ov-rule"></div><div class="ov-foot' + (f.stale ? ' ov-stale' : '') + '">' + through + '</div></section>';
   }
-  var HLCOL = { good: '#22c55e', steady: '#eab308', attention: '#ef4444', early: '#9ca3af' };
-  var OUTCOL = { successful: '#22c55e', unsuccessful: '#ef4444', inconclusive: '#eab308', awaiting_data: '#9ca3af' };
-  function dcList(a, cls, empty) {
-    if (!a || !a.length) return '<div class="h2f-ex">' + esc(empty) + '</div>';
-    return '<ul class="h2f-ul ' + cls + '">' + a.map(function (t) { return '<li dir="auto">' + esc(t.text) + (t.kind === 'early_signal' ? ' <span class="h2dc-tag">early signal</span>' : '') + '</li>'; }).join('') + '</ul>';
+  function ovInvestCard() {
+    return '<section class="ov-card" data-h2="invest" role="link" tabindex="0" aria-label="Open Investment" data-biz="investment">' +
+      '<div class="ov-top"><span class="ov-cat">' + BAR_BADGE + '<span>INVESTMENT</span></span><span class="ov-pill ov-on"><i></i>Active</span></div>' +
+      '<div class="ov-id"><div class="ov-ic">' + OV_ICON.invest + '</div><div><h3>Investment</h3><div class="ov-desc">Long-term portfolio</div></div></div><div class="ov-rule"></div>' +
+      '<div class="ov-lab">BUSINESS HEALTH</div><span class="ov-pill ov-grey">– Not Connected</span>' +
+      '<div class="ov-met"><div><div class="ov-lab2">Portfolio Value</div><div class="ov-big">—</div><div class="ov-chg ov-mute">Awaiting connection</div></div><div><div class="ov-lab2">Performance</div><div class="ov-big">—</div><div class="ov-chg ov-mute">No verified data</div></div></div>' +
+      '<div class="ov-rule"></div><div class="ov-foot">Data source not connected</div></section>';
   }
-  function dcDecision(biz, d) {
-    var rows = [['Business problem', d.problem], ['Supporting evidence', (d.evidence || []).join(' ')], ['Evidence strength', d.evidence_status], ['Recommended change', d.recommendation], ['Why it may help', d.why], ['Expected business benefit', d.benefit],
-      ['Confidence and limitations', (d.confidence ? d.confidence + ' confidence. ' : '') + (d.limitations || '')], ['Responsible department', d.dept_label], ['How success is measured', d.measure], ['When results are reviewed', d.review_text]];
-    var k = biz + ':' + d.key, isOpen = DC.open[k] === 'defer';
-    return '<div class="h2dc-d" data-dc-card="' + esc(k) + '"><div class="h2f-dt" dir="auto">' + esc(d.title) + '</div><dl class="h2dc-dl">' +
-      rows.map(function (r) { return r[1] ? '<dt>' + esc(r[0]) + '</dt><dd dir="auto">' + esc(r[1]) + '</dd>' : ''; }).join('') + '</dl>' +
-      '<div class="h2dc-btns"><button type="button" class="h2-btn" data-dc="approve" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Approve</button>' +
-      '<button type="button" class="h2-btn" data-dc="reject" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Reject</button>' +
-      '<button type="button" class="h2-btn" data-dc="defer-open" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '">Defer</button></div>' +
-      (isOpen ? '<div class="h2dc-def"><label>Ask me again after <input type="date" data-dc-until="' + esc(k) + '"></label> <button type="button" class="h2-btn" data-dc="defer" data-biz="' + esc(biz) + '" data-key="' + esc(d.key) + '"' + (d.id ? ' data-id="' + esc(d.id) + '"' : '') + '>Confirm deferral</button></div>' : '') + '</div>';
-  }
-  function dcCard(key) {
-    var nm = dn(HBIZ[key]), v = DC.views && DC.views[key];
-    var wrap = function (pill, body) { return '<section class="h2f h2dc" data-biz="' + key + '" aria-label="' + esc(nm) + '"><div class="h2f-h"><h3>' + esc(nm) + '</h3>' + (pill || '') + '</div>' + body + '</section>'; };
-    if (!v) return wrap('', '<div class="h2f-ex">' + (DC.err ? 'The decision page could not be loaded (' + esc(DC.err) + ').' : 'Loading…') + '</div>');
-    var col = HLCOL[v.health.level] || '#9ca3af', pill = '<span class="h2f-pill" style="color:' + col + ';border-color:' + col + ';background:' + col + '22">' + esc(v.health.headline) + '</span>';
-    var sec = function (t, inner) { return '<div class="h2f-s">' + esc(t) + '</div>' + inner; };
-    var chg = v.change && v.change.length ? '<ol class="h2f-ol">' + v.change.map(function (x) { return '<li dir="auto"><b>' + (x.kind === 'fix' ? 'Fix' : 'Test') + ':</b> ' + esc(x.text) + '</li>'; }).join('') + '</ol>' : '<div class="h2f-ex">Nothing needs to change right now.</div>';
-    var decs = v.decisions && v.decisions.length ? v.decisions.map(function (d) { return dcDecision(key, d); }).join('') : '<div class="h2f-d none">' + esc(v.none_text || 'No decision is needed from you right now.') + '</div>';
-    var def = v.deferred && v.deferred.length ? '<div class="h2dc-sm">Deferred: ' + v.deferred.map(function (d) { return esc((d.ref ? d.ref + ' — ' : '') + d.title + (d.until ? ' (back on ' + dShort(d.until) + ')' : '')); }).join('; ') + '</div>' : '';
-    var exe = v.executing && v.executing.length ? '<ul class="h2f-ul ok">' + v.executing.map(function (e) { return '<li dir="auto"><b>' + esc(e.ref || '') + '</b> ' + esc(e.title) + ' <span class="h2dc-tag">' + esc(e.dept_label) + '</span><div class="h2dc-sm">' + esc(e.state) + (e.review_by ? ' · review ' + esc(dShort(e.review_by)) : '') + '</div></li>'; }).join('') + '</ul>' : '<div class="h2f-ex">No approved improvement is being executed.</div>';
-    var res = v.results && v.results.length ? '<ul class="h2f-ul">' + v.results.map(function (r) { var c = OUTCOL[r.outcome] || '#9ca3af'; return '<li dir="auto"><b>' + esc(r.ref || '') + '</b> ' + esc(r.title) + ' <span class="h2f-pill" style="color:' + c + ';border-color:' + c + ';background:' + c + '22">' + esc(r.outcome_label) + '</span>' + (r.learning ? '<div class="h2dc-sm">Learned: ' + esc(r.learning) + '</div>' : '') + '</li>'; }).join('') + '</ul>' : '<div class="h2f-ex">No improvement has been measured yet.</div>';
-    var msg = DC.msg && DC.msgBiz === key ? '<div class="h2f-msg" role="status">' + esc(DC.msg) + '</div>' : '';
-    return wrap(pill, '<div class="h2dc-why" dir="auto">' + esc(v.health.why) + '</div>' +
-      sec('What is working', dcList(v.working, 'ok', 'Nothing is proven to be working yet.')) + sec('What is not working', dcList(v.not_working, 'bad', 'Nothing is confirmed as failing.')) +
-      sec('What needs to change', chg) + sec('Decisions for you', decs + def + msg) + sec('Approved improvements being executed', exe) + sec('Results of completed improvements', res) +
-      '<div class="h2f-f"><span></span><a class="h2f-a" role="link" tabindex="0" data-h2="ws:' + esc(HBIZ[key]) + ':analytics">Analytics department →</a></div>');
-  }
-  function dcAct(t) {
-    var biz = t.getAttribute('data-biz'), mode = t.getAttribute('data-dc'), key = t.getAttribute('data-key'), id = t.getAttribute('data-id');
-    var done = function (m) { DC.msg = m; DC.msgBiz = biz; DC.at = 0; loadDC(repaint, true); repaint(); };
-    if (mode === 'defer-open') { DC.open[biz + ':' + key] = 'defer'; repaint(); return; }
-    if (!dcTok()) { done('Sign in again to record this decision.'); return; }
-    var body = { business: biz, key: key, id: id || undefined, decision: mode };
-    if (mode === 'defer') { var inp = document.querySelector('[data-dc-until="' + biz + ':' + key + '"]'); body.until = inp && inp.value ? inp.value : undefined; }
-    t.disabled = true;
-    dcPost('growth_decide', body).then(function (x) {
-      if (x.ok) { delete DC.open[biz + ':' + key]; done({ approve: 'Approved. The instruction has been created for the responsible department.', reject: 'Rejected and kept in the permanent record.', defer: 'Deferred. It will come back for your decision.' }[mode] + (x.j && x.j.note ? ' ' + x.j.note : '')); }
-      else { t.disabled = false; done('Not recorded: ' + String((x.j && (x.j.detail || x.j.error)) || 'error').slice(0, 120)); }
-    }).catch(function () { t.disabled = false; done('Not recorded: network error.'); });
-  }
-
   // What YouTube data is collected, pending verification, or unavailable for this business — stated plainly; nothing is estimated.
   function capPanel(m) {
     if (!m || !m.items) return '';
@@ -748,8 +741,9 @@
     return '<div class="h2an" id="h2AnPanel" data-biz="' + key + '"><div class="h2-lab">Growth intelligence — detail</div>' + inner + cap + '</div>';
   }
   function homePage() {
-    expSync();   // keeps the running test's task tags current (idempotent) every time the Home is drawn
-    return '<div class="h2-wrap"><div class="h2-title">Home</div><div class="h2-lab">Business Decision Center</div><div class="h2f-grid">' + dcCard('silk_road_voices') + dcCard('srv_studio') + '</div></div>';
+    expSync();   // keeps a running test's task tags current (idempotent); unchanged
+    var legend = [['#72D5A0', 'Growing', 'Performance increasing'], ['#D7B66A', 'Stable', 'Performance steady'], ['#F18B8B', 'Declining', 'Performance decreasing'], ['#8CB9F5', 'Monitoring', 'Trend not yet clear'], ['#929BAA', 'Not Connected', 'Data not available']].map(function (l) { return '<div><i style="background:' + l[0] + '"></i><b>' + l[1] + '</b><span>' + l[2] + '</span></div>'; }).join('');
+    return '<div class="ov-wrap"><h1 class="ov-title">Business <em>Overview</em></h1><div class="ov-sub">3 active businesses</div><div class="ov-grid">' + ovBizCard('silk_road_voices') + ovBizCard('srv_studio') + ovInvestCard() + '</div><div class="ov-legend">' + legend + '</div></div>';
   }
   function overviewPage(engine) {
     var i = bizIndex(engine), f = facts(i), n = engine;
@@ -870,7 +864,7 @@
     if (ev) ev.preventDefault();
     go(id);
   }
-  document.addEventListener('click', function (ev) { var xs = ev.target && ev.target.closest && ev.target.closest('[data-exp-stop]'); if (xs) { ev.preventDefault(); expStop(xs); return; } var xc = ev.target && ev.target.closest && ev.target.closest('[data-exp-complete]'); if (xc) { ev.preventDefault(); expComplete(xc); return; } var tsv = ev.target && ev.target.closest && ev.target.closest('[data-tag-save]'); if (tsv) { ev.preventDefault(); saveTags(tsv); return; } var dc = ev.target && ev.target.closest && ev.target.closest('[data-dc]'); if (dc) { ev.preventDefault(); dcAct(dc); return; } var ia = ev.target && ev.target.closest && ev.target.closest('[data-imp-act]'); if (ia) { ev.preventDefault(); impAction(ia); return; } activate(ev, ev.target && ev.target.closest && ev.target.closest('[data-h2]')); });
+  document.addEventListener('click', function (ev) { var xs = ev.target && ev.target.closest && ev.target.closest('[data-exp-stop]'); if (xs) { ev.preventDefault(); expStop(xs); return; } var xc = ev.target && ev.target.closest && ev.target.closest('[data-exp-complete]'); if (xc) { ev.preventDefault(); expComplete(xc); return; } var tsv = ev.target && ev.target.closest && ev.target.closest('[data-tag-save]'); if (tsv) { ev.preventDefault(); saveTags(tsv); return; } var ia = ev.target && ev.target.closest && ev.target.closest('[data-imp-act]'); if (ia) { ev.preventDefault(); impAction(ia); return; } activate(ev, ev.target && ev.target.closest && ev.target.closest('[data-h2]')); });
   document.addEventListener('keydown', function (ev) { if (ev.key !== 'Enter' && ev.key !== ' ') return; var t = ev.target && ev.target.closest && ev.target.closest('[data-h2][role="link"]'); if (t && t.tagName !== 'BUTTON') activate(ev, t); });
   var app = $('appScreen');
   if (app && window.MutationObserver) new MutationObserver(function () { if (!app.classList.contains('show') || !authorized()) { if ($('h2Side') || app.classList.contains('h2-on')) scrub(); } }).observe(app, { attributes: true, attributeFilter: ['class'] });
