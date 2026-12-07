@@ -42,7 +42,7 @@ try {
   check('the actual data-through date is shown, and the reporting window of each card', a.text.includes('Data through: ' + dm(thr)) && /Oct 21 – Nov 17/.test(a.text), a.text);
   check('operational status and performance are separate: a Declining business is still Active', /Active/.test(a.text) && /Declining/.test(a.text));
   check('SRV Studio: stable / no growth claimed when the change is 0', /Stable/.test(b.text) && /\+0\.0%|0\.0%/.test(b.text) === true || /Stable/.test(b.text), b.text);
-  check('Investment: Not Connected, Awaiting connection, No verified data, "Data source not connected", no figures', /INVESTMENT/.test(c3.text) && /Not Connected/.test(c3.text) && /Awaiting connection/.test(c3.text) && /Data source not connected/.test(c3.text) && /Portfolio Value\s+—/.test(c3.text) && !/\d{2,}/.test(c3.text.replace(/\s/g, '')), c3.text);
+  check('Investment (nothing entered yet): Active, UNAVAILABLE performance and figures, "Manual data · none entered yet", no sample numbers, no "Not Connected" health', /INVESTMENT/.test(c3.text) && /Active/.test(c3.text) && /Unavailable/.test(c3.text) && /Nothing entered yet/.test(c3.text) && /Manual data · none entered yet/.test(c3.text) && !/Not Connected/i.test(c3.text) && !/\$\d/.test(c3.text), c3.text);
   check('NO decision-making or analytics sections remain on the homepage', await o.page.evaluate(() => { const t = document.querySelector('.ov-wrap').innerText; return !document.querySelector('.ov-wrap button, .ov-wrap svg[class*=chart], .ov-wrap canvas, .ov-wrap table') && !/Decision Center|Approve|Reject|Defer|What is working|not working|experiment|Recommended|Improvement|Results of|Departmental|graph/i.test(t); }));
   const hrefs = info.cards.map((c) => c.link); check('each card carries its existing page route', hrefs.join() === 'biz:SRV Farsi,biz:SRV English,invest', hrefs);
   if (shotDir) await o.page.screenshot({ path: path.join(shotDir, 'overview-desktop.png') });
@@ -68,7 +68,7 @@ try {
   // failure
   mode = 'fail'; const o3 = await openPage(browser, stub.origin, { viewport: { width: 1440, height: 900 }, realClock: true }); await login(o3.page, stub.origin, 'admin'); await settle(o3.page, stub.origin, 1200); await o3.page.evaluate(() => renderTab('home')); await settle(o3.page, stub.origin, 1800);
   const f = await o3.page.evaluate(() => [...document.querySelectorAll('.ov-card')].map((c) => c.innerText.replace(/\s+/g, ' ')));
-  check('if the report cannot load the YouTube cards say so and show no zeros; Investment is unaffected', f.length === 3 && /Not available/.test(f[0]) && /could not be loaded/.test(f[0]) && !/\b0\b/.test(f[0].replace(/28/g, '')) && /Not Connected/.test(f[2]), f[0]);
+  check('if the report cannot load the YouTube cards say so and show no zeros; Investment is unaffected', f.length === 3 && /Not available/.test(f[0]) && /could not be loaded/.test(f[0]) && !/\b0\b/.test(f[0].replace(/28/g, '')) && /Unavailable/.test(f[2]), f[0]);
   check('no page errors', o.pageErrors.length === 0, o.pageErrors.join(' | '));
 } finally { await browser.close(); await stub.close(); }
 console.log(`\n${R.filter(Boolean).length}/${R.length} passed`); process.exit(R.every(Boolean) ? 0 : 1);
