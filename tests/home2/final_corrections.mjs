@@ -118,7 +118,7 @@ try {
   check('VA: choosing Duet + Long works and keeps the audit trail', await vp.evaluate(() => { _srvFarsiVaSetArtistFormat(901, 'artist', 'Duet'); _srvFarsiVaSetArtistFormat(901, 'format', 'Long'); const t = D.tasks.find((x) => x.id === 901); return t.isLong === true && /^Duet/.test(t.mood) && (t.vaOverrides || []).some((o) => o.by === 'va'); }));
   await vp.close();
   const fam = await session('family');
-  check('Family: no production controls (no Operator Mode, no artist/format selector)', await fam.page.evaluate(() => { renderTab('home'); return !/OPERATOR MODE/.test(document.getElementById('mainContent').innerText) && !document.getElementById('h2Side'); }));
+  check('Family: no production controls (no Operator Mode, no artist/format selector)', await fam.page.evaluate(() => { renderTab('home'); return !document.querySelector('[data-production-card]') && !/OPERATOR MODE/.test(document.getElementById('mainContent').innerText) && !document.getElementById('h2Side'); }));
   await fam.page.close();
 } finally { await browser.close(); await stub.close(); }
 const f = R.filter((x) => !x).length; console.log(`\n${R.length - f}/${R.length} checks passed`); process.exit(f ? 1 : 0);

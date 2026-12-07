@@ -226,8 +226,8 @@
   /* ---- VA entry point: the Operator view gets one bar with both libraries (the VA has no sidebar) ---- */
   function vaBar() {
     if (role() !== 'va') return; var c = $('mainContent'); if (!c || $('avlBar')) return;
-    if (!/OPERATOR MODE/.test(c.innerText || '')) return;
-    var d = document.createElement('div'); d.id = 'avlBar'; d.style.cssText = 'max-width:480px;margin:0 auto 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;flex-wrap:wrap';
+    if (!c.querySelector('[data-production-home]')) return;   // the production page (VA and Admin)
+    var d = document.createElement('div'); d.id = 'avlBar'; d.style.cssText = 'max-width:1040px;margin:0 auto 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;flex-wrap:wrap';
     d.innerHTML = '🖼 Avatar libraries: <button type="button" data-avl-open="srv_farsi" style="background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.4);color:var(--gold);border-radius:6px;padding:5px 10px;font-weight:800;cursor:pointer;font-family:inherit">SRV Farsi</button><button type="button" data-avl-open="srv_english" style="background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.4);color:var(--gold);border-radius:6px;padding:5px 10px;font-weight:800;cursor:pointer;font-family:inherit">SRV English</button>';
     c.insertBefore(d, c.firstChild);
   }

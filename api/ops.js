@@ -8436,12 +8436,13 @@ async function srvMusicCadence(req, res) {
     const packages = [];
     for (const row of pkgRows) { try { const p = JSON.parse(row.full_package); if (p && typeof p === 'object') packages.push({ ...p, id: p.id || row.package_id, engine: p.engine || row.engine }); } catch (_) { /* an unreadable record is never a source */ } }
     const plan = planMusicTasks({ state, packages, studioShortsOn: srvStudioShortsAllowed(cfgRows[0] ? cfgRows[0].value : null), studioMixOn: switchedOn(studioMix), farsiMixOn: switchedOn(farsiMix), nowMs: Date.now() });
-    if (dryRun || !musicHasWork(plan)) return res.status(200).json({ ok: true, dry_run: dryRun, created: [], planned: plan.create, reviewed: [], to_review: plan.reconcile.length, slots: {}, skipped: plan.skipped });
+    if (dryRun || !musicHasWork(plan)) return res.status(200).json({ ok: true, dry_run: dryRun, created: [], planned: plan.create, reviewed: [], duplicates: dryRun ? plan.duplicates : [], to_review: plan.reconcile.length, slots: {}, skipped: plan.skipped });
     const change = musicStateChange(state, plan);
     const w = await fetch(`${SUPABASE_URL}/rest/v1/rpc/mmm_state_save`, { method: 'POST', headers, body: JSON.stringify({ p_key: DP_STATE_KEY, p_base: change.base, p_new: change.next }) });
     if (!w.ok) { console.error('[music-cadence] save failed', w.status); return res.status(502).json({ ok: false, error: 'save_failed' }); }
+    if ((plan.duplicates || []).length) console.log('[music-cadence] cancelled duplicate Mix task(s): ' + plan.duplicates.map((d) => d.engine + ' #' + d.id + ' (covered by #' + d.of + ')').join(', '));
     console.log('[music-cadence] added ' + plan.create.map((t) => t.engine + ' ' + t.contentFormat + ' #' + t.id).join(', '));
-    return res.status(200).json({ ok: true, dry_run: false, created: plan.create, planned: plan.create, reviewed: plan.reconcile, slots: plan.slots, skipped: plan.skipped });
+    return res.status(200).json({ ok: true, dry_run: false, created: plan.create, planned: plan.create, reviewed: plan.reconcile, duplicates: plan.duplicates || [], slots: plan.slots, skipped: plan.skipped });
   } catch (e) { console.error('[music-cadence]', e.message); return res.status(500).json({ ok: false, error: 'music_cadence_failed' }); }
 }
 async function creativeBriefWrite(req, res, kind) {

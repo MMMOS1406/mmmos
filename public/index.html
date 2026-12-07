@@ -11169,31 +11169,45 @@ function _nextWaveResetPublishCalendar(){
   const _d=_weeklyPublishDates();
   alert('NextWave calendar reset ✓\nNext 3 tasks will publish:\n• Long → Fri '+_d.friDisplay+'\n• Short → Sat '+_d.satDisplay+'\n• Short → Sun '+_d.sunDisplay);
 }
-// What is due for a business: its next open production task, or why nothing is.
+// The production card of one business (CEO order 2026-12-07). The same card, in the same words, for the VA and for Admin: the recommended content type, where it is in the
+// lifecycle, a short waiting message when it depends on something, and ONE Open Task button. The recommendation is the first open task of the weekly sequence (a scheduled
+// Long's Short comes next, even while it waits for the Long to go public); a ready Long or Mix never replaces it. Other work is chosen by type inside the task.
+function _srvWaitText(task,st){
+  if(!st||st.state==='actionable')return '';
+  if(st.state==='blocked')return 'Blocked: '+(st.why||'see the task');
+  const L=st.on!=null?'Long #'+st.on:'its Long';
+  if(/not finished/.test(st.why||''))return 'Waiting for '+L+' to be finished';
+  return 'Waiting for '+L+' to become public'+(st.next?' · expected '+_srvWhen(st.next):'');
+}
 function _srvCadencePanel(engine,label,accent,current,startFn,stageFn){
-  var h='<div class="card" data-engine-panel="'+engine+'" style="margin-bottom:12px;padding:20px">';
-  h+='<div style="font-size:11px;font-weight:800;color:'+accent+';letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:14px">'+label+'</div>';
   const C=window.MMMCadence, ctx={now:new Date()};
-  const next=current||(C?C.nextActionable(D.tasks,engine,ctx):null);
-  const waiting=!next&&C?C.nextDeferred(D.tasks,engine,ctx):null;
-  if(next){
-    const fmt=window.MMMCadence?window.MMMCadence.formatOf(next):(next.isLong?'long':'short');
-    const stage=typeof stageFn==='function'?stageFn(next.id):'generate';
+  const rec=C?C.recommended(D.tasks,engine,ctx):null;
+  const task=current||(rec?rec.task:null);
+  const st=task&&C?C.standing(task,D.tasks,ctx):null;
+  const name=_srvBusinessLabel(engine), badge=engine==='SRV Farsi'?'#f0c060':'#63b3ed';
+  const es=(typeof _getEngineState==='function')?_getEngineState(engine):'running', active=es!=='paused'&&es!=='maintenance';
+  let h='<div class="card" data-engine-panel="'+engine+'" data-production-card="'+engine+'" style="margin:0;padding:18px;border-radius:16px;display:flex;flex-direction:column;gap:12px">';
+  h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:1.4px;color:'+badge+';font-family:\'JetBrains Mono\',monospace"><span aria-hidden="true" style="display:inline-block;width:24px;height:17px;border-radius:5px;background:#e5322d;position:relative"><span style="position:absolute;left:9px;top:4px;border-left:8px solid #fff;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent"></span></span>'+escHTML(name.toUpperCase())+'</div>'+
+    '<span data-card-status style="border:1px solid '+(active?'#72d5a0':'#929baa')+';color:'+(active?'#72d5a0':'#929baa')+';border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">'+(active?'● Active':'Paused')+'</span></div>';
+  if(task){
+    const fmt=C?C.formatOf(task):(task.isLong?'long':'short');
+    const of=C?C.pairedLongId(task):null;
+    const sub=fmt==='short'?(of!=null&&/^\d+$/.test(String(of))?'From Long #'+of:'From a published Long'):fmt==='mix'?(_srvMonthText(C.periodOf(task,'mix'))||'Monthly Mix'):'This week\'s Long';
+    const stage=typeof stageFn==='function'?stageFn(task.id):'generate';
     const colors={generate:'#c9a84c',review:'#3b82f6',build:'#8b5cf6',approve:'#f59e0b',publish:'#22c55e',done:'#22c55e'};
+    const wait=_srvWaitText(task,st);
+    h+='<div style="display:flex;align-items:center;gap:12px"><div aria-hidden="true" style="flex:0 0 56px;width:56px;height:56px;border:1px solid var(--border);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:28px;background:rgba(255,255,255,0.03)">'+(fmt==='mix'?'🎧':fmt==='long'?'🎞️':'🎬')+'</div>'+
+      '<div><div data-rec-format="'+fmt+'" style="font-size:26px;font-weight:800;color:#fff;line-height:1.1">'+(fmt==='mix'?'Mix':fmt==='long'?'Long':'Short')+'</div><div style="font-size:15px;color:var(--dim);margin-top:2px">'+escHTML(sub)+'</div></div></div>';
+    if(wait)h+='<div data-card-wait style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid rgba(201,168,76,0.45);background:rgba(201,168,76,0.12);border-radius:10px;font-size:14px;color:#f0c060;font-weight:600"><span aria-hidden="true">🕒</span>'+escHTML(wait)+'</div>';
+    const note=typeof _srvMixNote==='function'?_srvMixNote(task):'';
+    if(note)h+='<div data-card-note style="padding:10px 12px;border:1px solid rgba(239,68,68,0.45);background:rgba(239,68,68,0.10);border-radius:10px;font-size:13px;color:#fca5a5">'+escHTML(note)+'</div>';
     h+=_renderOperatorLifecycleBar(stage,colors[stage]||'#c9a84c');
-    h+='<div style="font-size:15px;font-weight:800;color:#fff;margin-bottom:4px">'+escHTML(next.name||label)+'</div>';
-    h+='<div style="font-size:11px;color:var(--dim);margin-bottom:14px">'+(fmt==='mix'?'Mix (monthly)':fmt==='long'?'Long (weekly)':'Short (weekly)'+(window.MMMCadence&&window.MMMCadence.pairedLongId(next)!=null&&/^\d+$/.test(String(window.MMMCadence.pairedLongId(next)))?' · from Long #'+escHTML(String(window.MMMCadence.pairedLongId(next))):''))+'</div>';
-    h+='<button onclick="openExec(\''+escHTML(String(next.id))+'\')" style="width:100%;padding:12px;background:var(--gold);border:none;border-radius:10px;color:#000;font-weight:800;font-size:13px;cursor:pointer;font-family:\'Syne\',sans-serif">Open task</button>';
-  } else if(waiting){
-    const wt=waiting.task, wf=C.formatOf(wt);
-    h+='<div data-idle-waiting style="font-size:12px;font-weight:800;color:#f59e0b;margin-bottom:6px">Idle — nothing is eligible now</div>';
-    h+='<div style="font-size:11px;color:var(--text);line-height:1.6;margin-bottom:4px">Next: '+escHTML((wf==='mix'?'Mix':wf==='long'?'Long':'Short')+' #'+wt.id)+' waits — '+escHTML(waiting.why||'a dependency')+(waiting.next?'. Eligible from '+escHTML(_srvWhen(waiting.next)):'')+'.</div>';
-    h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">A waiting task does not block other work. It becomes ready by itself.</div>';
-    h+='<button onclick="openExec(\''+escHTML(String(wt.id))+'\')" style="width:100%;padding:9px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--gold);font-weight:700;font-size:11px;cursor:pointer">View the waiting task</button>';
+    h+='<button type="button" data-open-task="'+escHTML(String(task.id))+'" data-rec-state="'+(st?st.state:'actionable')+'" onclick="openExec(\''+escHTML(String(task.id))+'\')" style="width:100%;padding:13px;background:var(--gold);border:none;border-radius:10px;color:#000;font-weight:800;font-size:15px;cursor:pointer;font-family:\'Syne\',sans-serif">Open Task →</button>';
+    h+='<div style="text-align:center;font-size:12px;color:var(--dim)">Long · Short · Mix selection inside task</div>';
   } else {
-    h+='<div style="font-size:12px;font-weight:800;color:#22c55e;margin-bottom:6px">Nothing due now</div>';
-    h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:12px">One Long and one Short each week, one Mix each month. MMMOS adds the next tasks automatically.</div>';
-    h+='<button onclick="'+startFn+'()" style="width:100%;padding:9px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--gold);font-weight:700;font-size:11px;cursor:pointer">Check the queue</button>';
+    h+='<div data-card-idle style="font-size:15px;font-weight:800;color:#22c55e">Nothing due now</div>';
+    h+='<div style="font-size:12px;color:var(--dim);line-height:1.6">MMMOS adds the next task automatically.</div>';
+    h+='<button type="button" onclick="'+startFn+'()" style="width:100%;padding:11px;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:10px;color:var(--gold);font-weight:700;font-size:13px;cursor:pointer">Check again</button>';
   }
   return h+'</div>';
 }
@@ -11665,10 +11679,11 @@ async function _srvEnsureMusicTasks(){
       if(!Array.isArray(holder.tasks))holder.tasks=[];
       d.created.forEach(function(t){if(!holder.tasks.some(function(x){return x&&x.engine===t.engine&&String(x.id)===String(t.id);})){holder.tasks.push(JSON.parse(JSON.stringify(t)));if(holder===D)added++;}});
       (d.reviewed||[]).forEach(function(m){holder.tasks.forEach(function(x){if(x&&x.engine===m.engine&&String(x.id)===String(m.id))x.reviewStatus='not_required';});});
+      (d.duplicates||[]).forEach(function(m){holder.tasks.forEach(function(x){if(x&&x.engine===m.engine&&String(x.id)===String(m.id)){x.status='cancelled';x.cancelledAt=x.cancelledAt||new Date().toISOString();x.cancelReason='Duplicate: the '+m.month+' Mix is already covered by task #'+m.of;x.mixDuplicateOf=m.of;}});});
       holder.cadenceAutoCreatedSlots=Object.assign({},holder.cadenceAutoCreatedSlots||{},d.slots||{});
     };
     into(D); into(_sbFinanceBase);
-    return {created:added,reviewed:(d.reviewed||[]).length,skipped:d.skipped};
+    return {created:added,reviewed:(d.reviewed||[]).length,duplicates:(d.duplicates||[]).length,skipped:d.skipped};
   }catch(e){return {created:0,error:String(e&&e.message||e)};}
 }
 // A Studio Mix task is closed by what YouTube reports for the Mix MMMOS recorded for its month (never by its title): live (private, scheduled or public) → done, with the video id kept.
@@ -11710,13 +11725,51 @@ function _srvRecordLongPublic(taskId,publicAtIso,videoId){
   saveData(); if(typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
   return {ok:true,taskId:String(taskId),publicAt:t[0].publicAt,publicConfirmed:!!t[0].publicConfirmed};
 }
+// A Short is cut once its Long is public (CEO order 2026-12-07). The Long's REAL status is read from YouTube through the existing read-only action youtube_video_status
+// (the connected channel, the VA/CEO session): public -> the Long is confirmed public; scheduled -> its publish time is recorded, so the card says when; private and not scheduled -> nothing
+// changes and the Short keeps waiting. Never a guess, never the VA's memory. Checked once per page session and at most every 10 minutes.
+var _srvPublicCheckAt=0;
+function _srvLongVideoId(L){
+  const p=(D.packages||[]).find(function(x){return x&&x.engine===L.engine&&!x.srvShortOf&&(x.srvTaskUid?x.srvTaskUid===L.srvUid:String(x.taskId)===String(L.id));});
+  if(!p)return L.publicVideoId||null;
+  const id=(p.srvProduction&&p.srvProduction.youtubeVideoId)||(p.srvVa&&p.srvVa.youtubeVideoId)||p._srvYtLongId||p.youtubeVideoId||p.youtube_video_id||(p.srvPublish&&p.srvPublish.videoId)||null;
+  return /^[A-Za-z0-9_-]{11}$/.test(String(id||''))?String(id):null;
+}
+async function _srvCheckLongsPublic(){
+  const C=window.MMMCadence; if(!C||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return 0;
+  if(Date.now()-_srvPublicCheckAt<600000)return 0; _srvPublicCheckAt=Date.now();
+  const tasks=D.tasks||[], longs=[];
+  tasks.forEach(function(sh){
+    if(!sh||!C.isOpen(sh)||C.isTest(sh)||C.formatOf(sh)!=='short')return;
+    const of=C.pairedLongId(sh); if(of==null)return;
+    const L=tasks.find(function(x){return x&&x.engine===sh.engine&&String(x.id)===String(of)&&C.formatOf(x)==='long';});
+    if(!L||C.isOpen(L)||L.publicConfirmed===true||longs.indexOf(L)>=0)return;
+    longs.push(L);
+  });
+  let changed=0;
+  for(let i=0;i<longs.length;i++){
+    const L=longs[i], vid=_srvLongVideoId(L); if(!vid)continue;
+    try{
+      const r=await _publishAuthedFetch('/api/ops?action=youtube_video_status',{video_id:vid,channel_title:_srvBusinessLabel(L.engine)});
+      const d=await r.json().catch(function(){return {};});
+      if(!r.ok||!d||d.ok!==true||!d.privacyStatus)continue;
+      const st=d.raw&&d.raw.items&&d.raw.items[0]&&d.raw.items[0].status, at=st&&st.publishAt?Date.parse(st.publishAt):NaN;
+      if(d.privacyStatus==='public'){L.publicConfirmed=true;L.publicVideoId=vid;L.publicAt=L.publicAt||new Date().toISOString();changed++;}
+      else if(isFinite(at)&&L.publicAt!==new Date(at).toISOString()){L.publicAt=new Date(at).toISOString();L.publicVideoId=vid;changed++;}
+    }catch(e){/* not checked: the Short keeps waiting */}
+  }
+  if(changed)saveData();
+  return changed;
+}
 function _srvMusicQueueOnce(){
+
   if(_srvMusicQueueStarted||!(currentUser&&(currentUser.id==='va'||currentUser.id==='admin'))||!_sbFinanceVerified)return;
   _srvMusicQueueStarted=true;
   _srvEnsureMusicTasks().then(function(r){
     if(r.error){_srvMusicQueueStarted=false;console.warn('[music-queue] not checked:',r.error);return;}
-    if((r.created||r.reviewed)&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
+    if((r.created||r.reviewed||r.duplicates)&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);
     _srvReconcileMixTasks().then(function(n){if(typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null)&&(n||Object.keys(_srvMixCheck.removed).length))renderTab(currentTab);});
+    _srvCheckLongsPublic().then(function(n){if(n&&typeof renderTab==='function'&&typeof currentTab!=='undefined'&&(typeof activeExec==='undefined'||activeExec===null))renderTab(currentTab);});
   });
 }
 function renderVAOperatorMode(tab){
@@ -11741,7 +11794,7 @@ function renderVAOperatorMode(tab){
   const _fFoc=vaFocusTaskId?farsiPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _eFoc=vaFocusTaskId?engPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null;
   const _nwFoc=vaFocusTaskId?nwPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null; // v13.94.0
-  const _next=function(name){return window.MMMCadence?window.MMMCadence.nextActionable(tasks,name,{now:new Date()}):null;}; // the queue decides what is due; a deferred task is never offered as work
+  const _next=function(name){const r=window.MMMCadence?window.MMMCadence.recommended(tasks,name,{now:new Date()}):null;return r?r.task:null;}; // the first open task of the weekly sequence, ready or waiting (CEO order 2026-12-07)
   const farsiCurrent=_fFoc||_next('SRV Farsi')||null;
   const engCurrent=_eFoc||_next('SRV English')||null;
   // Phase 4.4B — vaFocusTaskId is in-memory only (let vaFocusTaskId=null at
@@ -11772,13 +11825,12 @@ function renderVAOperatorMode(tab){
   const current=(vaFocusTaskId?otherPending.find(function(t){return String(t.id)===String(vaFocusTaskId);}):null)||otherPending[0]||null;
 
   var html='';
-  html+='<div style="max-width:480px;margin:0 auto;padding:4px 0">';
+  html+='<style>.prod-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-bottom:12px}@media(min-width:900px){.prod-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}</style><div style="max-width:1040px;margin:0 auto;padding:4px 0">';
 
-  // VA Task Center (CEO-approved instructions) sits above Operator Mode
+  // Header: one production page for the VA and for Admin (CEO order 2026-12-07). There is no visible queue: each business shows its one recommended task.
+  html+='<div data-production-home style="margin:6px 0 14px"><div style="font-size:30px;font-weight:800;color:#fff;line-height:1.1;font-family:\'Syne\',sans-serif">Production</div><div style="font-size:15px;color:var(--dim);margin-top:3px">Your next production assignments</div></div>';
+  // VA Task Center (CEO-approved instructions) sits between the page title and the production cards
   if(typeof window!=='undefined'&&window.MMMTasks)html+=window.MMMTasks.center();
-  // Header
-  html+='<div style="font-size:13px;font-weight:800;color:var(--gold);letter-spacing:2px;margin-bottom:16px;font-family:\'JetBrains Mono\',monospace">⚙️ OPERATOR MODE</div>';
-  html+=renderMusicQueueCard();
 
   // v13.74.13 — restore proven if(!current) structure; minimal visual fix only (no shared "All Queues Clear" wrapper)
   if(!current){
@@ -11811,6 +11863,7 @@ function renderVAOperatorMode(tab){
       // v13.89.0: replaced hardcoded "Start" block; _renderFarsiOperatorPanel has correct if/else:
       //   farsiCurrent exists → lifecycle stage + "Open Lifecycle → [stage]"
       //   no farsiCurrent → NEXT UP + "Start SRV Farsi Task"
+      html+='<div class="prod-grid">';
       if(_farsiActive){
         html+=_renderFarsiOperatorPanel(farsiCurrent);
       }
@@ -11818,6 +11871,7 @@ function renderVAOperatorMode(tab){
       if(_engActive){
         html+=_renderEnglishOperatorPanel(engCurrent);
       }
+      html+='</div>';
     } else {
       html+='<div class="card" style="text-align:center;padding:30px 20px">';
       html+='<div style="font-size:12px;color:var(--dim)">All production businesses are paused.</div>';
@@ -13515,38 +13569,7 @@ function _srvQueueItemText(t){
   if(f==='long')return 'Long';
   return 'Short'+(of!=null&&/^\d+$/.test(String(of))?' of #'+of:'');
 }
-function _srvQueueStage(t){
-  const C=window.MMMCadence;
-  if(C.formatOf(t)==='mix')return 'Mix builder';
-  let s='';try{s=t.engine==='SRV Farsi'?_srvFarsiGetStage(t.id):_srvEnglishGetStage(t.id);}catch(_){}
-  return s||'generate';
-}
 function _srvWhen(iso){try{return new Date(iso).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET';}catch(_){return '';}}
-// Where each task stands now: actionable, deferred (waiting on something that is not a fault) or blocked.
-function _srvQueueRows(){return window.MMMCadence?window.MMMCadence.ordered(D.tasks||[],{now:new Date()}):[];}
-// The production queue of both music businesses: the authoritative list of outstanding work.
-function renderMusicQueueCard(){
-  if(!window.MMMCadence)return '';
-  const rows=_srvQueueRows(), work=rows.filter(function(r){return r.state==='actionable';});
-  const tag={actionable:['READY','#22c55e'],deferred:['DEFERRED','#f59e0b'],blocked:['BLOCKED','#ef4444']};
-  let h='<div class="card" data-music-queue style="margin-bottom:12px;padding:16px">'+
-    '<div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:1.5px;font-family:\'JetBrains Mono\',monospace;margin-bottom:10px">PRODUCTION QUEUE — ready work first, deferred work waits without blocking</div>';
-  if(!rows.length)h+='<div style="font-size:12px;color:var(--dim)">No outstanding tasks. MMMOS adds the next tasks automatically.</div>';
-  else if(!work.length)h+='<div data-queue-empty style="font-size:12px;font-weight:700;color:#f59e0b;margin-bottom:6px">No task is eligible now. Everything outstanding is waiting, as listed below.</div>';
-  rows.forEach(function(r,i){
-    const t=r.task, tg=tag[r.state], first=r.state==='actionable'&&work[0]===r;
-    const note=_srvMixNote(t);
-    const detail='#'+String(t.id)+' · '+_srvQueueStage(t)+(r.state==='actionable'?'':' · '+(r.why||'waiting'))+(r.next?' · eligible from '+_srvWhen(r.next):'')+(note?' · '+note:'');
-    h+='<div data-queue-engine="'+escHTML(t.engine)+'" data-queue-task="'+escHTML(String(t.id))+'" data-queue-state="'+r.state+'" style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)'+(r.state==='deferred'?';opacity:.82':'')+'">'+
-      '<span style="min-width:20px;font-size:11px;font-weight:800;color:'+(first?'var(--gold)':'var(--dim)')+'">'+(i+1)+'</span>'+
-      '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:700;color:var(--text)">'+escHTML(_srvBusinessLabel(t.engine)+' · '+_srvQueueItemText(t))+' <span style="font-size:9px;font-weight:800;letter-spacing:1px;color:'+tg[1]+';border:1px solid '+tg[1]+';border-radius:4px;padding:0 5px">'+tg[0]+'</span></div>'+
-      '<div style="font-size:10px;color:var(--dim)">'+escHTML(detail)+'</div></div>'+
-      '<button type="button" onclick="openExec(\''+escHTML(String(t.id))+'\')" style="padding:6px 12px;background:'+(first?'var(--gold)':'rgba(201,168,76,0.10)')+';border:1px solid rgba(201,168,76,0.35);border-radius:8px;color:'+(first?'#000':'var(--gold)')+';font-weight:800;font-size:11px;cursor:pointer;font-family:\'Syne\',sans-serif">'+(r.state==='actionable'?'Open':'View')+'</button></div>';
-  });
-  h+='<div style="font-size:10px;color:var(--dim);line-height:1.6;margin-top:10px">MMMOS adds each week\'s Long and Short for both businesses and one Mix a month. A Short waits until its Long is public. The VA Agent chooses publishing dates and times and schedules in YouTube Studio.</div></div>';
-  return h;
-}
-
 // v13.69.46 — Focused Tasks-tab cards. (The Current Task / Next Up / Open Exec Mode card was removed 2026-12-06: the Production Queue and the business cards are the way into each task.)
 // Operator Progress — answers "how am I trending right now?". Counts UNIQUE music production tasks (one count per task id; cancelled, retired and test tasks never count);
 // deferred tasks are shown apart from ready work. Completion time is the task's own completedAt, else its last update.
@@ -18313,7 +18336,7 @@ function _srvPairedLongPkgIds(task){
   return (D.packages||[]).concat(extra).filter(function(p){return p&&p.engine===task.engine&&(p.srvTaskUid?p.srvTaskUid===L.srvUid:String(p.taskId)===String(L.id));}).map(function(p){return String(p.id);});
 }
 function _srvOnlyPairedSources(task,list){const ids=_srvPairedLongPkgIds(task);return ids?list.filter(function(x){return ids.indexOf(String(x.pkg.id))>=0;}):list;}
-function _srvPairedWaitText(task){const of=window.MMMCadence?window.MMMCadence.pairedLongId(task):null;return of!=null&&/^\d+$/.test(String(of))?'This Short belongs to Long #'+of+'. It can be cut as soon as that Long is uploaded.':'';}
+function _srvPairedWaitText(task){const of=window.MMMCadence?window.MMMCadence.pairedLongId(task):null;return of!=null&&/^\d+$/.test(String(of))?'This Short belongs to Long #'+of+'. It can be cut once that Long is public. To work on something else meanwhile, choose Long or Mix above.':'';}
 // The Short task already made for a Long (never a second one).
 function _srvShortTaskOf(engine,longTask){
   const C=window.MMMCadence; if(!C||!longTask)return null;
@@ -18329,6 +18352,11 @@ function _srvFarsiOpenFormat(taskId,format){
   if(open){openExec(String(open.id));return;}
   if(format==='short'&&!test&&!_srvPublishedLongs('SRV Farsi').length){alert('A Short is cut from a published Long. There is none yet.');return;}
   if(format==='mix'&&!(typeof _srvfMixOn==='function'&&_srvfMixOn())){alert('The Mix builder is not switched on.');return;}
+  if(format==='mix'&&!test){   // one Mix a month: a finished Mix for this month is never made again (CEO order 2026-12-07)
+    const mk=window.MMMCadence.monthKey(new Date());
+    const had=(D.tasks||[]).find(function(t){return t&&t.engine==='SRV Farsi'&&window.MMMCadence.formatOf(t)==='mix'&&!_srvFarsiIsTestTask(t)&&!window.MMMCadence.isCancelled(t)&&window.MMMCadence.periodOf(t,'mix')===mk;});
+    if(had){alert('This month\'s Mix is already '+(window.MMMCadence.isOpen(had)?'in progress':'done')+' (task #'+had.id+'). Only one Mix is made each month.');return;}
+  }
   if(!confirm('Create a separate '+(format==='long'?'Long':format==='short'?'Short':'Mix')+' task? This task stays as it is.'))return;
   const now=new Date();
   const id=(D.tasks||[]).reduce(function(m,t){return Math.max(m,Number(t&&t.id)||0);},0)+1;

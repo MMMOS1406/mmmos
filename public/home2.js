@@ -208,11 +208,10 @@
     var c = $('mainContent'); if (!c) return;
     var other = BIZ.filter(function (b) { return b[0] !== engine; }).map(function (b) { return b[0].toUpperCase(); });
     var op = null;
-    [].slice.call(c.children).forEach(function (el) { if (!op && /OPERATOR MODE/.test(el.innerText || '') && !el.classList.contains('h2-ws')) op = el; });
+    [].slice.call(c.children).forEach(function (el) { if (!op && el.querySelector && el.querySelector('[data-production-home]') && !el.classList.contains('h2-ws')) op = el; });
     if (op) {
       [].slice.call(op.querySelectorAll('.card')).forEach(function (card) { var head = (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40).toUpperCase(); if (other.some(function (n) { return head.indexOf(n) >= 0; })) card.style.display = 'none'; });
     }
-    if (op) [].slice.call(op.querySelectorAll('[data-queue-engine]')).forEach(function (row) { row.style.display = row.getAttribute('data-queue-engine') === engine ? 'flex' : 'none'; });
     if (op) [].slice.call(op.querySelectorAll('[data-engine-panel]')).forEach(function (card) { card.style.display = card.getAttribute('data-engine-panel') === engine ? '' : 'none'; });   // a business page shows its own production panel only
     var planner = [];
     [].slice.call(c.children).forEach(function (el) {
