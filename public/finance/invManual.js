@@ -4,7 +4,7 @@
   'use strict';
   if (root.InvManual) return;
   var I = root.InvLedger;
-  var ST = { chart: 'all', editing: null, snapEditing: null, msg: '', ok: true, type: 'buy', prefill: null };
+  var ST = { chart: 'all', editing: null, snapEditing: null, msg: '', ok: true, type: 'buy', prefill: null, open: { tx: false, snaps: false }, pxDate: null, pxDraft: {} };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var isAdmin = function () { return typeof currentUser !== 'undefined' && !!currentUser && currentUser.id === 'admin'; };   // page-level bindings (let/const) are not window properties: read them by name
   var D_ = function () { return typeof D !== 'undefined' ? D : null; };
@@ -28,7 +28,7 @@
       '.inv-ttl{display:flex;align-items:center;gap:12px}.inv-ttl svg{width:42px;height:42px}.inv-ttl h2{margin:0;font-size:27px;font-weight:800;line-height:1.1}.inv-ttl h2 em{font-style:normal;color:#D7B66A}.inv-ttl div div{color:#929BAA;font-size:14px}',
       '.inv-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #72D5A0;color:#72D5A0;background:#72D5A01f;border-radius:999px;padding:4px 14px;font-size:14px;font-weight:700}',
       '.inv-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}@media(max-width:900px){.inv-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.inv-tiles{grid-template-columns:minmax(0,1fr)}}',
-      '.inv-tile{background:#111620;border:1px solid #2B313D;border-radius:14px;padding:14px;display:flex;gap:12px;align-items:center;min-width:0}.inv-tile svg{flex:0 0 34px;width:34px;height:34px}.inv-tl{font-size:13px;color:#C8CFDB}.inv-tv{font-size:28px;font-weight:800;line-height:1.15;margin-top:2px;overflow-wrap:anywhere}.inv-tn{font-size:11.5px;color:#929BAA;margin-top:2px}',
+      '.inv-tile{background:#111620;border:1px solid #2B313D;border-radius:14px;padding:14px;display:flex;gap:12px;align-items:center;min-width:0}.inv-tile svg{flex:0 0 34px;width:34px;height:34px}.inv-tile>div:last-child{min-width:0;flex:1}.inv-tl{font-size:13px;color:#C8CFDB}.inv-tv{display:block;max-width:100%;font-size:28px;font-weight:800;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden}.inv-tn{font-size:11.5px;color:#929BAA;margin-top:2px}',
       '.inv-card{background:#111620;border:1px solid #2B313D;border-radius:16px;padding:14px;margin-top:14px;min-width:0}.inv-card h3{margin:0 0 8px;font-size:18px;font-weight:800}',
       '.inv-chart-h{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.inv-seg{display:flex;gap:8px;flex-wrap:wrap}.inv-seg button{background:#161C28;border:1px solid #2B313D;color:#F2F4F8;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;min-height:36px}.inv-seg button.on{background:#D7B66A;color:#10131a;border-color:#D7B66A}',
       '.inv-chart{position:relative}.inv-chart svg{width:100%;height:auto;display:block}.inv-tip{position:absolute;pointer-events:none;background:#0d111a;border:1px solid #D7B66A;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.4;white-space:nowrap;z-index:5;display:none}.inv-tip b{font-size:15px}',
@@ -39,6 +39,8 @@
       '.inv-form[data-t=deposit] .inv-fa,.inv-form[data-t=withdraw] .inv-fa,.inv-form[data-t=cash_set] .inv-fa{display:none}.inv-form[data-t=buy] .inv-fc,.inv-form[data-t=sell] .inv-fc{display:none}',
       '.inv-btn{background:#D7B66A;color:#10131a;border:0;border-radius:10px;padding:10px 18px;font-weight:800;font-size:14px;cursor:pointer;min-height:40px}.inv-btn.sec{background:#161C28;color:#D7B66A;border:1px solid #D7B66A66}.inv-btn.sm{padding:5px 10px;font-size:12px;min-height:30px}',
       '.inv-msg{margin-top:8px;font-size:13px;font-weight:700}.inv-tbl{width:100%;border-collapse:collapse;font-size:13px}.inv-tbl th{font-size:11px;color:#929BAA;text-align:left;font-weight:700;letter-spacing:.5px;padding:6px 8px;border-bottom:1px solid #2B313D;white-space:nowrap}.inv-tbl td{padding:8px;border-bottom:1px solid #1d2330;vertical-align:top}.inv-tbl .r{text-align:right}.inv-tbl tr.void td{opacity:.45;text-decoration:line-through}',
+      '.inv-ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 4px}.inv-ph h2{margin:0;font-size:22px;font-weight:800}',
+      'details.inv-card>summary{cursor:pointer;font-size:18px;font-weight:800;list-style:none;display:flex;align-items:center;gap:8px;min-height:30px}details.inv-card>summary::-webkit-details-marker{display:none}details.inv-card>summary:before{content:"▸";color:#D7B66A;transition:transform .15s}details.inv-card[open]>summary:before{transform:rotate(90deg)}details.inv-card>.inv-body{margin-top:10px}',
       '.inv-scroll{overflow-x:auto}.inv-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:900px){.inv-two{grid-template-columns:minmax(0,1fr)}}',
     ].join('\n');
     document.head.appendChild(s);
@@ -57,7 +59,7 @@
   function tiles(m) {
     var s = m.s, none = s.state === 'none', inc = s.state === 'incomplete';
     var why = none ? 'No portfolio entered yet' : inc ? 'Market price missing: ' + s.missing.join(', ') : '';
-    var T = function (icon, label, value, color, note) { return '<div class="inv-tile">' + icon + '<div><div class="inv-tl">' + esc(label) + '</div><div class="inv-tv" style="color:' + color + '">' + value + '</div>' + (note ? '<div class="inv-tn">' + esc(note) + '</div>' : '') + '</div></div>'; };
+    var T = function (icon, label, value, color, note) { return '<div class="inv-tile">' + icon + '<div><div class="inv-tl">' + esc(label) + '</div><div class="inv-tv" data-fit style="color:' + color + '">' + value + '</div>' + (note ? '<div class="inv-tn">' + esc(note) + '</div>' : '') + '</div></div>'; };
     var gc = s.state !== 'ok' ? COL.grey : tone(s.gain);
     return '<div class="inv-tiles" data-inv-tiles>' +
       T(IC.bars, 'Portfolio value', s.value == null ? '—' : money(s.value), s.value == null ? COL.grey : '#F2F4F8', s.value == null ? why : (s.cashShortfall ? 'cash not counted: purchases recorded exceed contributions recorded' : s.cash != null ? 'includes ' + money(s.cash) + ' cash' : '')) +
@@ -86,7 +88,7 @@
     g += gaps;
     // x labels: year starts for long spans, otherwise the points' own labels (thinned)
     if (span > 1.6 * 365 * 86400000) { var y0 = +pts[0].date.slice(0, 4), y1 = +pts[pts.length - 1].date.slice(0, 4); for (var yy = y0; yy <= y1; yy++) { var tt = Date.parse(yy + '-01-01T00:00:00Z'); var xx = pts.length === 1 ? ml + iw / 2 : ml + (Math.max(tt, t0) - t0) / span * iw; g += '<text x="' + xx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="#C8CFDB" font-size="14">' + yy + '</text>'; } }
-    else { var step = Math.ceil(pts.length / 8); pts.forEach(function (p, i) { if (i % step === 0 || i === pts.length - 1) g += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="#C8CFDB" font-size="13">' + esc(p.label) + '</text>'; }); }
+    else { var step = Math.ceil(pts.length / 8); pts.forEach(function (p, i) { if (i % step === 0 || i === pts.length - 1) g += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="' + (pts.length > 1 && i === pts.length - 1 ? 'end' : pts.length > 1 && i === 0 ? 'start' : 'middle') + '" fill="#C8CFDB" font-size="13">' + esc(p.label) + '</text>'; }); }
     pts.forEach(function (p, i) {
       var gain = I.snapshotGain(p), tip = ['<b>$' + Math.round(p.value).toLocaleString('en-US') + '</b>', esc(p.mode === 'all' || agg.mode === 'all' ? dLong(p.date) : p.label + ' (recorded ' + dLong(p.date) + ')'), p.contrib != null ? 'Net contributions $' + Math.round(p.contrib).toLocaleString('en-US') : 'Net contributions not recorded', gain.available ? 'Gain vs contributions ' + sgnMoney(gain.gain) + (gain.pct != null ? ' (' + sgnPct(gain.pct) + ')' : '') : 'Investment return unavailable'].join('<br>');
       g += '<circle data-inv-pt cx="' + X(i).toFixed(1) + '" cy="' + Y(p.value).toFixed(1) + '" r="' + (i === pts.length - 1 ? 6 : 3.6) + '" fill="#2fd36b" stroke="' + (i === pts.length - 1 ? '#fff' : '#0d111a') + '" stroke-width="2"/><circle data-inv-hit data-tip="' + esc(tip) + '" cx="' + X(i).toFixed(1) + '" cy="' + Y(p.value).toFixed(1) + '" r="15" fill="transparent"/>';
@@ -149,13 +151,17 @@
       return '<tr data-sym="' + esc(h.symbol) + '"><td><b>' + esc(h.symbol) + '</b><div class="inv-tn">' + esc(h.name || '') + ' · ' + esc(h.assetType) + '</div></td><td class="r">' + qty(h.qty) + '</td><td class="r">' + money(h.avgCost, 2) + '</td><td class="r">' + money(h.cost, 2) + '</td><td class="r">' + pr + '</td><td class="r">' + (h.value == null ? '—' : money(h.value, 2)) + '</td><td class="r" style="color:' + tone(h.gain) + '">' + (h.gain == null ? '—' : sgnMoney(h.gain, 2)) + '</td><td class="r" style="color:' + tone(h.returnPct) + '">' + (h.returnPct == null ? '—' : sgnPct(h.returnPct)) + '</td><td class="r">' + (h.value != null && tv ? (h.value / tv * 100).toFixed(1) + '%' : '—') + '</td></tr>';
     }).join('') + '</tbody></table></div>' + (m.s.cash != null ? '<div class="inv-note">Cash balance (from your entries): <b>' + money(m.s.cash, 2) + '</b>' + (m.s.cash < 0 ? ' — negative: purchases recorded exceed the contributions recorded. Add the missing contribution or set the cash balance.' : '') + '</div>' : '');
   }
+  // The prices to type are for the assets held ON the valuation date. Saving a COMPLETE set (every one of them) also records the dated snapshot; anything less only saves the prices.
   function priceForm(m) {
-    if (!m.c.holdings.length) return '<div class="inv-note">Prices are entered for assets you hold.</div>';
-    return '<div class="inv-form" id="invPxForm"><div><label>Price date</label><input type="date" id="inv-pxdate" max="' + m.t + '" value="' + m.t + '"></div>' + m.c.holdings.map(function (h) { return '<div><label>' + esc(h.symbol) + ' price ($)</label><input type="number" step="any" min="0" data-inv-px="' + esc(h.symbol) + '" placeholder="' + (h.price != null ? esc(String(h.price)) : 'enter price') + '"></div>'; }).join('') + '<div><button type="button" class="inv-btn" data-inv-act="px-save">Save prices</button></div></div><div class="inv-note">Market prices are typed from Delta or Robinhood. The newest price date is used for current value; older prices are kept.</div>';
+    var d = ST.pxDate && I.isDay(ST.pxDate) && ST.pxDate <= m.t ? ST.pxDate : m.t, held = I.compute(m.L, d).holdings;
+    var head = '<div class="inv-form" id="invPxForm"><div><label>Valuation date</label><input type="date" id="inv-pxdate" data-inv-pxdate min="2021-01-01" max="' + m.t + '" value="' + esc(d) + '"></div>';
+    if (!held.length) return head + '</div><div class="inv-note">Nothing was held on ' + esc(dLong(d)) + '. Prices are entered for the assets held on the valuation date.</div>';
+    return head + held.map(function (h) { var dr = ST.pxDraft[h.symbol]; return '<div><label>' + esc(h.symbol) + ' price ($)</label><input type="number" step="any" min="0" data-inv-px="' + esc(h.symbol) + '" value="' + (dr == null ? '' : esc(dr)) + '" placeholder="' + (h.price != null ? esc(String(h.price)) : 'enter price') + '"></div>'; }).join('') + '<div><button type="button" class="inv-btn" data-inv-act="px-save">Save prices</button></div></div>' +
+      '<div class="inv-note">Type the market price of <b>every</b> asset held on this date (' + held.map(function (h) { return esc(h.symbol); }).join(', ') + '). When the set is complete, the portfolio value, gain and return are recalculated, the Overview and the homepage update, and a dated portfolio snapshot is recorded (the same date updates its snapshot; the earlier value stays in its history). With any price missing or invalid, no snapshot is recorded.</div>';
   }
   function snapForm(m) {
-    var ed = ST.snapEditing && m.L && m.L.snaps ? m.L.snaps[ST.snapEditing] : null, d = ed ? ed.date : m.t;
-    return '<div class="inv-form" id="invSnapForm"><div><label>Snapshot date (from 2021)</label><input type="date" id="inv-sdate" min="2021-01-01" max="' + m.t + '" value="' + esc(d) + '"></div><div><label>Actual portfolio value ($)</label><input type="number" step="any" min="0" id="inv-svalue" value="' + (ed ? esc(ed.value) : '') + '"></div><div><label>Net contributions to date ($, if known)</label><input type="number" step="any" id="inv-scontrib" value="' + (ed && ed.contrib != null ? esc(ed.contrib) : '') + '"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="inv-btn" data-inv-act="snap-save">Save snapshot</button><button type="button" class="inv-btn sec" data-inv-act="snap-fill" title="Fill today\'s figures from the entries above">Use today\'s figures</button>' + (ed ? '<button type="button" class="inv-btn sec" data-inv-act="snap-cancel">Cancel</button>' : '') + '</div></div><div class="inv-note">One snapshot per date: saving the same date again replaces it and keeps the earlier value in its history. Record the value shown by Delta or Robinhood on that date. Past months are never estimated.</div>';
+    var ed = ST.snapEditing && m.L && m.L.snaps ? m.L.snaps[ST.snapEditing] : null, d = ed ? ed.date : '';
+    return '<div class="inv-form" id="invSnapForm"><div><label>Snapshot date (from 2021)</label><input type="date" id="inv-sdate" min="2021-01-01" max="' + m.t + '" value="' + esc(d) + '"></div><div><label>Actual portfolio value ($)</label><input type="number" step="any" min="0" id="inv-svalue" value="' + (ed ? esc(ed.value) : '') + '"></div><div><label>Net contributions ($, if known)</label><input type="number" step="any" id="inv-scontrib" value="' + (ed && ed.contrib != null ? esc(ed.contrib) : '') + '"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="inv-btn" data-inv-act="snap-save">' + (ed ? 'Update snapshot' : 'Save snapshot') + '</button>' + (ed ? '<button type="button" class="inv-btn sec" data-inv-act="snap-cancel">Cancel</button>' : '') + '</div></div><div class="inv-note">Optional: record the actual value shown by Delta or Robinhood on a past date. One snapshot per date: the same date replaces it and keeps the earlier value in its history. Past months are never estimated.</div>';
   }
   var TL = { buy: 'Buy', sell: 'Sell', deposit: 'Contribution', withdraw: 'Withdrawal', cash_set: 'Cash balance set' };
   function txList(m) {
@@ -168,23 +174,16 @@
   }
   function snapList(m) {
     var s = I.series(m.L); if (!s.length) return '<div class="inv-note">No snapshots recorded yet.</div>';
-    return '<div class="inv-scroll"><table class="inv-tbl" data-inv-snaps><thead><tr><th>Date</th><th class="r">Value</th><th class="r">Net contributions</th><th class="r">Gain vs contributions</th><th></th></tr></thead><tbody>' + s.slice().reverse().map(function (p) { var g = I.snapshotGain(p); return '<tr data-snap="' + esc(p.date) + '"><td>' + esc(dLong(p.date)) + '</td><td class="r">' + money(p.value, 2) + '</td><td class="r">' + (p.contrib != null ? money(p.contrib, 2) : '<span style="color:#929BAA">not recorded</span>') + '</td><td class="r" style="color:' + tone(g.gain) + '">' + (g.available ? sgnMoney(g.gain, 2) + (g.pct != null ? ' (' + sgnPct(g.pct) + ')' : '') : '<span style="color:#929BAA">unavailable</span>') + '</td><td class="r"><button type="button" class="inv-btn sec sm" data-inv-act="snap-edit:' + esc(p.date) + '">Edit</button> <button type="button" class="inv-btn sec sm" data-inv-act="snap-void:' + esc(p.date) + '">Remove</button></td></tr>'; }).join('') + '</tbody></table></div>';
-  }
-  function legacyPanel() {
-    var d = D_(), hs = d && d.portfolio && Array.isArray(d.portfolio.holdings) ? d.portfolio.holdings : [];
-    if (!hs.length) return '';
-    return '<div class="inv-card" data-inv-legacy><h3>Earlier entries (not confirmed)</h3><div class="inv-note" style="margin:0 0 8px">These ' + hs.length + ' holding' + (hs.length === 1 ? '' : 's') + ' were typed before the ledger existed. They are kept exactly as they are, are <b>not</b> counted in any figure above, and are not treated as accurate. Review each one against Delta or Robinhood, then add it to the ledger.</div><div class="inv-scroll"><table class="inv-tbl"><thead><tr><th>Entry</th><th class="r">Quantity</th><th class="r">Avg cost</th><th>Purchased</th><th></th></tr></thead><tbody>' + hs.map(function (h, i) {
-      var q = Number(h.quantity), c = Number(h.avgCost); return '<tr><td><b>' + esc(h.ticker || '') + '</b><div class="inv-tn">' + esc(h.label || '') + '</div></td><td class="r">' + (isFinite(q) && h.quantity !== '' && h.quantity != null ? qty(q) : '—') + '</td><td class="r">' + (isFinite(c) && h.avgCost !== '' && h.avgCost != null ? money(c, 2) : '—') + '</td><td>' + esc(h.purchaseDate || '—') + '</td><td class="r"><button type="button" class="inv-btn sec sm" data-inv-act="legacy:' + i + '">Review &amp; add</button></td></tr>';
-    }).join('') + '</tbody></table></div></div>';
+    return '<div class="inv-scroll"><table class="inv-tbl" data-inv-snaps><thead><tr><th>Date</th><th class="r">Value</th><th class="r">Net contributions</th><th class="r">Gain vs contributions</th><th></th></tr></thead><tbody>' + s.slice().reverse().map(function (p) { var g = I.snapshotGain(p); return '<tr data-snap="' + esc(p.date) + '"><td>' + esc(dLong(p.date)) + '<div class="inv-tn">' + (p.src === 'prices' ? 'recorded from prices' : 'entered by you') + (p.prev && p.prev.length ? ' · updated ' + p.prev.length + '×' : '') + '</div></td><td class="r">' + money(p.value, 2) + '</td><td class="r">' + (p.contrib != null ? money(p.contrib, 2) : '<span style="color:#929BAA">not recorded</span>') + '</td><td class="r" style="color:' + tone(g.gain) + '">' + (g.available ? sgnMoney(g.gain, 2) + (g.pct != null ? ' (' + sgnPct(g.pct) + ')' : '') : '<span style="color:#929BAA">unavailable</span>') + '</td><td class="r"><button type="button" class="inv-btn sec sm" data-inv-act="snap-edit:' + esc(p.date) + '">Edit</button> <button type="button" class="inv-btn sec sm" data-inv-act="snap-void:' + esc(p.date) + '">Remove</button></td></tr>'; }).join('') + '</tbody></table></div>';
   }
   function holdings() {
-    var m = model(), msg = ST.msg ? '<div class="inv-msg" data-inv-msg style="color:' + (ST.ok ? COL.pos : COL.neg) + '">' + esc(ST.msg) + '</div>' : '<div class="inv-msg" data-inv-msg></div>';
-    return '<div class="inv-wrap" data-inv-page="holdings"><div class="inv-card" style="margin-top:0"><h3>Holdings &amp; balances <span class="inv-tag">CEO-ENTERED · NOT EXTERNALLY VERIFIED</span></h3><div class="inv-note" style="margin:0 0 6px">Type your portfolio from Delta and Robinhood. Nothing here is connected to either app.</div>' + msg + '</div>' +
-      '<div class="inv-card"><h3>' + (ST.editing ? 'Edit entry' : 'Record an entry') + '</h3>' + formHtml(m) + '</div>' +
-      '<div class="inv-card"><h3>Current holdings</h3>' + holdingsTable(m) + (m.s.state === 'incomplete' ? '<div class="inv-warn">Value, gain and return stay unavailable until a market price is entered for: ' + esc(m.s.missing.join(', ')) + '.</div>' : '') + '</div>' +
-      '<div class="inv-card"><h3>Update market prices</h3>' + priceForm(m) + '</div>' +
-      '<div class="inv-card"><h3>' + (ST.snapEditing ? 'Edit snapshot' : 'Record a portfolio snapshot') + '</h3>' + snapForm(m) + '</div>' +
-      '<div class="inv-two"><div class="inv-card"><h3>Entries</h3>' + txList(m) + '</div><div class="inv-card"><h3>Recorded snapshots</h3>' + snapList(m) + '</div></div>' + legacyPanel() + '</div>';
+    var m = model(), msg = '<div class="inv-msg" data-inv-msg' + (ST.msg ? ' style="color:' + (ST.ok ? COL.pos : COL.neg) + '"' : '') + '>' + esc(ST.msg || '') + '</div>';
+    var det = function (key, title, body) { return '<details class="inv-card" data-inv-sec="' + key + '"' + (ST.open[key === 'history' ? 'tx' : 'snaps'] ? ' open' : '') + '><summary>' + title + '</summary><div class="inv-body">' + body + '</div></details>'; };
+    return '<div class="inv-wrap" data-inv-page="holdings"><div class="inv-ph"><h2>Holdings &amp; balances</h2><span class="inv-tag">CEO-ENTERED · NOT EXTERNALLY VERIFIED</span></div>' + msg +
+      '<section class="inv-card" data-inv-sec="transaction"><h3>' + (ST.editing ? 'Edit transaction' : 'Record a transaction') + '</h3>' + formHtml(m) + '</section>' +
+      '<section class="inv-card" data-inv-sec="holdings"><h3>Current holdings</h3>' + holdingsTable(m) + (m.s.state === 'incomplete' ? '<div class="inv-warn">Value, gain and return stay unavailable until a market price is entered for: ' + esc(m.s.missing.join(', ')) + '.</div>' : '') + '</section>' +
+      '<section class="inv-card" data-inv-sec="prices"><h3>Update market prices</h3>' + priceForm(m) + '</section>' +
+      det('history', 'Transaction History', txList(m)) + det('snaps', 'Historical Portfolio Records', snapList(m) + '<div style="margin-top:12px"><b style="font-size:14px">' + (ST.snapEditing ? 'Correct a snapshot' : 'Add a past snapshot (optional)') + '</b></div>' + snapForm(m)) + '</div>';
   }
 
   // ── Performance ──
@@ -238,20 +237,27 @@
     if (k === 'chart') { ST.chart = arg; repaint(); return; }
     if (k === 'tx-cancel') { ST.editing = null; ST.prefill = null; ST.msg = ''; repaint(); return; }
     if (k === 'snap-cancel') { ST.snapEditing = null; repaint(); return; }
-    if (k === 'tx-edit') { ST.editing = arg; ST.msg = ''; repaint(); window.scrollTo(0, 0); return; }
-    if (k === 'snap-edit') { ST.snapEditing = arg; ST.msg = ''; repaint(); return; }
-    if (k === 'legacy') { var d = D_(), h = (d.portfolio.holdings || [])[+arg] || {}; var q = Number(h.quantity), c = Number(h.avgCost); ST.prefill = { type: 'buy', symbol: String(h.ticker || ''), name: String(h.label || ''), qty: isFinite(q) && h.quantity !== '' ? q : '', price: isFinite(c) && h.avgCost !== '' ? c : '', date: I.isDay(h.purchaseDate) ? h.purchaseDate : '', assetType: 'stock', note: 'Reviewed from an earlier entry' }; ST.editing = null; ST.msg = 'Check the figures against Delta or Robinhood, then save. The earlier entry is left untouched.'; ST.ok = true; repaint(); window.scrollTo(0, 0); return; }
+    if (k === 'tx-edit') { ST.editing = arg; ST.open.tx = true; ST.msg = ''; repaint(); window.scrollTo(0, 0); return; }
+    if (k === 'snap-edit') { ST.snapEditing = arg; ST.open.snaps = true; ST.msg = ''; repaint(); return; }
     if (k === 'tx-save') {
       var type = val('inv-type'), x = { type: type, date: val('inv-date'), note: val('inv-note') };
       if (type === 'buy' || type === 'sell') { x.symbol = val('inv-symbol'); x.name = val('inv-name'); x.assetType = val('inv-atype'); x.qty = num('inv-qty'); x.price = num('inv-price'); } else x.amount = num('inv-amount');
       ST.type = type; var r = ST.editing ? I.editTx(L, ST.editing, x, t, now) : I.addTx(L, x, t, now); commit(r, ST.editing ? 'Entry updated.' : 'Entry saved.'); return;
     }
-    if (k === 'tx-void') { if (!window.confirm('Remove this entry? It stays in the list and can be restored.')) return; commit(I.voidTx(L, arg, t, now), 'Entry removed (kept in the list; Restore brings it back).'); return; }
-    if (k === 'tx-restore') { commit(I.restoreTx(L, arg, t, now), 'Entry restored.'); return; }
-    if (k === 'px-save') { var pr = {}; [].slice.call(document.querySelectorAll('[data-inv-px]')).forEach(function (e) { pr[e.getAttribute('data-inv-px')] = e.value; }); commit(I.setPrices(L, pr, val('inv-pxdate'), t, now), 'Prices saved.'); return; }
-    if (k === 'snap-fill') { var m = model(); if (m.s.value == null) { ST.msg = 'Today\'s figures are unavailable until every holding has a price.'; ST.ok = false; repaint(); return; } var e1 = document.getElementById('inv-svalue'), e2 = document.getElementById('inv-scontrib'); if (e1) e1.value = Math.round(m.s.value * 100) / 100; if (e2) e2.value = m.c.totals.netContributions == null ? '' : Math.round(m.c.totals.netContributions * 100) / 100; return; }
-    if (k === 'snap-save') { var rs = I.upsertSnapshot(L, { date: val('inv-sdate'), value: val('inv-svalue'), contrib: val('inv-scontrib') }, t, now); var rep = rs.replaced; commit(rs, rep ? 'Snapshot for that date replaced (the earlier value is kept in its history).' : 'Snapshot saved.'); return; }
-    if (k === 'snap-void') { if (!window.confirm('Remove this snapshot from the history?')) return; commit(I.removeSnapshot(L, arg, now), 'Snapshot removed.'); return; }
+    if (k === 'tx-void') { ST.open.tx = true; if (!window.confirm('Remove this entry? It stays in the list and can be restored.')) return; commit(I.voidTx(L, arg, t, now), 'Entry removed (kept in the list; Restore brings it back).'); return; }
+    if (k === 'tx-restore') { ST.open.tx = true; commit(I.restoreTx(L, arg, t, now), 'Entry restored.'); return; }
+    if (k === 'px-save') {
+      var inputs = [].slice.call(document.querySelectorAll('[data-inv-px]')), pr = {}, bad = [], date = val('inv-pxdate'); ST.pxDate = date;
+      inputs.forEach(function (e) { var sym = e.getAttribute('data-inv-px'), v = e.value; if (v === '') return; var n = Number(v); if (!isFinite(n) || n < 0) bad.push(sym); else pr[sym] = v; });
+      if (bad.length) { inputs.forEach(function (e) { ST.pxDraft[e.getAttribute('data-inv-px')] = e.value; }); ST.msg = 'Nothing was saved: the price for ' + bad.join(', ') + ' is not a valid number (zero or more).'; ST.ok = false; repaint(); return; }
+      var r1 = I.setPrices(L, pr, date, t, now); if (r1.error) { ST.msg = r1.error; ST.ok = false; repaint(); return; }
+      var r2 = I.autoSnapshot(r1.ledger, date, t, now), led = r2.ledger || r1.ledger, note;
+      if (r2.ledger) note = 'Prices saved. Portfolio value ' + money(r2.value) + ' recorded as the snapshot for ' + dLong(date) + (r2.replaced ? ' (updated; the earlier value is kept in its history).' : '.');
+      else { var sk = r2.skipped || {}; note = 'Prices saved. No snapshot was recorded: ' + (sk.reason === 'prices' ? 'a price is still missing for ' + sk.missing.join(', ') + ' on ' + dLong(date) + '.' : sk.reason === 'manual_exists' ? 'you already typed a snapshot for ' + dLong(date) + ' (' + money(sk.value) + '); it was left as it is. Correct or remove it under Historical Portfolio Records.' : sk.reason === 'cash' ? 'the cash balance does not add up (purchases recorded exceed contributions recorded). Add the missing contribution or set the cash balance.' : sk.reason === 'no_holdings' ? 'nothing was held on that date.' : sk.reason === 'ledger_problem' ? sk.detail : 'the value cannot be stated for that date.'); }
+      ST.pxDraft = {}; ST.pxDate = null; commit({ ledger: led }, note); return;
+    }
+    if (k === 'snap-save') { ST.open.snaps = true; var rs = I.upsertSnapshot(L, { date: val('inv-sdate'), value: val('inv-svalue'), contrib: val('inv-scontrib'), src: 'manual' }, t, now); var rep = rs.replaced; commit(rs, rep ? 'Snapshot for that date replaced (the earlier value is kept in its history).' : 'Snapshot saved.'); return; }
+    if (k === 'snap-void') { ST.open.snaps = true; if (!window.confirm('Remove this snapshot from the history?')) return; commit(I.removeSnapshot(L, arg, now), 'Snapshot removed.'); return; }
   }
   document.addEventListener('click', function (ev) { var b = ev.target && ev.target.closest && ev.target.closest('[data-inv-act]'); if (b) { ev.preventDefault(); act(b.getAttribute('data-inv-act')); } });
   document.addEventListener('change', function (ev) { var s = ev.target && ev.target.matches && ev.target.matches('[data-inv-type]') ? ev.target : null; if (s) { var f = document.getElementById('invTxForm'); if (f) f.setAttribute('data-t', s.value); ST.type = s.value; } });
@@ -262,5 +268,21 @@
     var left = r.left - box.left + r.width / 2 + 12, top = r.top - box.top - tip.offsetHeight - 6; if (left + tip.offsetWidth > box.width) left = r.left - box.left - tip.offsetWidth - 12; tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
   });
 
-  root.InvManual = { overview: function () { style(); return overview(); }, holdings: function () { style(); return holdings(); }, performance: function () { style(); return performance(); }, connection: function () { style(); return connection(); }, state: ST, style: style };
+  // keep the two collapsed sections open or closed as the CEO left them across repaints
+  document.addEventListener('toggle', function (ev) { var d = ev.target; if (d && d.matches && d.matches('details[data-inv-sec]')) ST.open[d.getAttribute('data-inv-sec') === 'history' ? 'tx' : 'snaps'] = d.open; }, true);
+  // choosing another valuation date lists the assets held ON that date; what was typed so far is kept
+  document.addEventListener('change', function (ev) { var d = ev.target && ev.target.matches && ev.target.matches('[data-inv-pxdate]') ? ev.target : null; if (!d) return; [].slice.call(document.querySelectorAll('[data-inv-px]')).forEach(function (e) { if (e.value !== '') ST.pxDraft[e.getAttribute('data-inv-px')] = e.value; }); ST.pxDate = d.value; repaint(); });
+  // Money figures stay on ONE line at any size: the font shrinks (never below 11 px) until the figure fits its tile. Runs after every paint, on resize and when the web font arrives.
+  function fit() {
+    [].slice.call(document.querySelectorAll('[data-fit]')).forEach(function (el) {
+      el.style.fontSize = ''; if (el.offsetParent === null) return;
+      var size = parseFloat(getComputedStyle(el).fontSize), guard = 0;
+      while (el.scrollWidth > el.clientWidth + 0.5 && size > 11 && guard++ < 80) { size -= 0.5; el.style.fontSize = size + 'px'; }
+    });
+  }
+  var pending = false; function schedule() { if (pending) return; pending = true; (root.requestAnimationFrame || setTimeout)(function () { pending = false; fit(); }); }
+  var mc = document.getElementById('mainContent'); if (mc && root.MutationObserver) new MutationObserver(schedule).observe(mc, { childList: true, subtree: true });
+  root.addEventListener('resize', schedule); if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+
+  root.InvManual = { fit: fit, overview: function () { style(); return overview(); }, holdings: function () { style(); return holdings(); }, performance: function () { style(); return performance(); }, connection: function () { style(); return connection(); }, state: ST, style: style };
 })(typeof window !== 'undefined' ? window : globalThis);
