@@ -25,6 +25,8 @@ function providerRules(b) {
   return null;
 }
 
+const SESSION_SECRET = 'stand-in-session-secret'; const { createHmac: _hm } = await import('node:crypto');
+const CEO_PASS = (() => { const p = Buffer.from(JSON.stringify({ sub: 'ceo', exp: Date.now() + 36e5 })).toString('base64url'); return p + '.' + _hm('sha256', SESSION_SECRET).update(p).digest('base64url'); })();   // synthetic
 const calls = [];
 let nextReply = '', nextStop = 'end_turn', nextStatus = 0;
 globalThis.fetch = async (u, o = {}) => {
@@ -36,6 +38,7 @@ globalThis.fetch = async (u, o = {}) => {
     if (bad) return J({ type: 'error', error: { type: bad[1], message: bad[2] } }, bad[0]);
     return J({ type: 'message', model: b.model, stop_reason: nextStop, content: nextStop === 'refusal' ? [] : [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: nextReply }] });
   }
+  if (s.includes('/rest/v1/ceo_auth_config')) return J([{ key: 'ceo_session_secret_production', value: SESSION_SECRET }, { key: 'ceo_pin_hash_production', value: 'x' }]);
   if (s.includes('/rest/v1/app_settings?key=eq.srv_studio_v2_enabled')) return J([{ value: 'true' }]);
   if (s.includes('/rest/v1/app_settings')) return J([]);
   if (s.includes('/rest/v1/generation_memory')) return J([]);
@@ -49,7 +52,7 @@ const handler = (await import(repo + '/api/generate.js')).default;
 const M = await import(repo + '/lib/modelRequest.mjs');
 const call = async (body) => {
   const res = { code: 200, body: null, setHeader() {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
-  await handler({ method: 'POST', body, headers: {} }, res);
+  await handler({ method: 'POST', body, headers: { 'x-mmm-ceo-session': CEO_PASS } }, res);
   return res;
 };
 const reset = () => { calls.length = 0; nextStop = 'end_turn'; nextStatus = 0; };

@@ -104,16 +104,19 @@ ok('Mood mapping: Romantic/Emotional/Happy → colour and tempo inside deep hous
 // ── 6. /api/generate (Tasks lifecycle path): V1 unchanged, V2 only with request + flag ──
 {
   process.env.ANTHROPIC_API_KEY = 'test-key'; process.env.SUPABASE_URL = 'https://stub.invalid'; process.env.SUPABASE_SERVICE_KEY = 'svc';
+  const SESSION_SECRET = 'stand-in-session-secret'; const { createHmac: _hm } = await import('node:crypto');
+  const CEO_PASS = (() => { const p = Buffer.from(JSON.stringify({ sub: 'ceo', exp: Date.now() + 36e5 })).toString('base64url'); return p + '.' + _hm('sha256', SESSION_SECRET).update(p).digest('base64url'); })();   // synthetic
   let flagValue = 'false'; const sent = [];
   globalThis.fetch = async (url, opt = {}) => {
     const u = String(url);
     if (u.includes('srv_studio_v2_production')) return { ok: true, json: async () => [{ value: '{"enabled":true,"format":"long","formats":["long","short"],"dailyCap":5,"channelId":"UC0nzWQX6AaUqlF5FozNpWPg"}' }] };   // pre-2026-11-24 production configuration: this test is about the music prompt, not the Long-only policy (tests/srv/test_studio_long_only_enforcement.mjs)
+    if (u.includes('/rest/v1/ceo_auth_config')) return { ok: true, json: async () => [{ key: 'ceo_session_secret_production', value: SESSION_SECRET }, { key: 'ceo_pin_hash_production', value: 'x' }] };
     if (u.includes('/rest/v1/app_settings')) return { ok: true, json: async () => [{ value: flagValue }] };
     if (u.includes('api.anthropic.com')) { const b = JSON.parse(opt.body); sent.push(b); const v2 = b.system === M.SRV_STUDIO_V2_SYSTEM; return { ok: true, json: async () => ({ content: [{ text: JSON.stringify(v2 ? GOOD : { title: 'V1 Song', lyrics: 'x' }) }] }) }; }
     throw new Error('unexpected fetch ' + u);
   };
   const { default: handler } = await import('../../api/generate.js');
-  const call = async (body) => { let code = 0, json = null; const res = { setHeader() {}, status(c) { code = c; return this; }, json(j) { json = j; return this; }, end() { return this; } }; await handler({ method: 'POST', body }, res); return { code, json }; };
+  const call = async (body) => { let code = 0, json = null; const res = { setHeader() {}, status(c) { code = c; return this; }, json(j) { json = j; return this; }, end() { return this; } }; await handler({ method: 'POST', body, headers: { 'x-mmm-ceo-session': CEO_PASS } }, res); return { code, json }; };
   const body = { engine: 'SRV English', mood: 'Female — Emotional', contentType: 'Short Video', contentFormat: 'short', taskName: 't', recentPackages: [{ title: 'Old Song', mood: 'x' }] };
   const v1prompt = (base('api/generate.js').match(/const SRV_ENGLISH_PROMPT = `([\s\S]*?)`;/) || [])[1];
   M._resetSrvStudioV2FlagCache(); await call(body);

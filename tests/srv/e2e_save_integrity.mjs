@@ -52,7 +52,7 @@ const va = await open(browser, env, { width: 1280, height: 900 });
 const page = va.page;
 await page.exposeFunction('__generate', (body) => new Promise((resolve) => { const res = { code: 200, setHeader() {}, status(c) { this.code = c; return this; }, json(j) { resolve({ status: this.code, json: j }); }, end() { resolve({ status: this.code, json: {} }); } }; gen({ method: 'POST', body: JSON.parse(body), headers: {}, query: {} }, res).catch((e) => resolve({ status: 500, json: { error: e.message } })); }));
 await signIn(page, 'operator');
-await page.evaluate(() => { const f = window.fetch; window.fetch = async function (u, i) { if (String(u && u.url || u) === '/api/generate') { const r = await window.__generate(i.body); return new Response(JSON.stringify(r.json), { status: r.status, headers: { 'content-type': 'application/json' } }); } return f.apply(this, arguments); }; window.__alerts = []; window.alert = (m) => window.__alerts.push(String(m)); window.confirm = () => true; });
+await page.evaluate(() => { const f = window.fetch; window.fetch = async function (u, i) { /* /api/generate goes through the page's own request path and the isolated server, so the sign-in is tested too */ return f.apply(this, arguments); }; window.__alerts = []; window.alert = (m) => window.__alerts.push(String(m)); window.confirm = () => true; });
 await page.waitForFunction(() => window.SRVF && window.MMMCadence && (D.tasks || []).some((t) => t.id === 300), { timeout: 30000 });
 await page.evaluate(() => { renderTab('tasks'); openExec('300'); });
 await sleep(1500);

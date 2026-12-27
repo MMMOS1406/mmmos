@@ -106,10 +106,10 @@ ok('setup: CEO login issues a session', !!CEO, login.body);
 // ── 1. Log-only state (no VA PIN yet) — today's behaviour is preserved for the VA ──
 reset();
 let r = await call('youtube_upload_video', { body: up() });
-ok('log-only: unsigned upload from srv-assets still works (VA keeps publishing before the CEO sets a VA PIN)', r.code === 200 && r.body.ok === true && r.body.youtubeVideoId === 'VID_NEW', r.body);
-ok('log-only: the unsigned call is logged', warnings.some((w) => /allowed \(log-only\) youtube_upload_video/.test(w)));
+ok('log-only: an unsigned upload is refused (access is checked before the publishing gate)', r.code === 401, r.body);
+ok('log-only: no unsigned call is allowed through', !warnings.some((w) => /allowed \(log-only\) youtube_upload_video/.test(w)));
 r = await call('youtube_upload_video', { body: up({ privacyStatus: 'public' }) });
-ok('log-only: an unsigned "public" request is uploaded PRIVATE', r.body.ok === true && r.body.privacyStatus === 'private' && r.body.privacyCoerced === true, r.body);
+ok('log-only: an unsigned "public" request is refused', r.code === 401, r.body);
 r = await call('operator_login', { body: { pin: '0000' } });
 ok('operator_login answers operator_not_configured before a VA PIN exists', r.body.error === 'operator_not_configured', r.body);
 
@@ -247,7 +247,7 @@ ok('changing the VA PIN signs every VA out', r.code === 401, r.body);
 r = await call('publish_auth_set_mode', { body: { mode: 'observe', ceo_session_token: CEO } });
 ok('rollback switch: CEO sets log-only', r.body.ok === true && r.body.effectiveMode === 'observe', r.body);
 r = await call('youtube_upload_video', { body: up() });
-ok('log-only again: unsigned upload allowed (forced private)', r.body.ok === true && r.body.privacyStatus === 'private', r.body);
+ok('log-only again: unsigned upload still refused', r.code === 401, r.body);
 r = await call('publish_auth_set_mode', { body: { mode: 'auto', ceo_session_token: CEO } });
 ok('automatic: back to enforce because a VA PIN exists', r.body.effectiveMode === 'enforce', r.body);
 r = await call('publish_auth_set_mode', { body: { mode: 'off', ceo_session_token: CEO } });
