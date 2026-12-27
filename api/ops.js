@@ -22,6 +22,7 @@ import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
+import { accessFor } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
 import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
@@ -21143,6 +21144,11 @@ export default async function handler(req, res) {
   const action = req.query?.action;
 
   try {
+    // Deny by default (lib/actionAccess.mjs): an action without a named caller is refused, and the actions that had no check of their own are checked here. This does not
+    // follow the publishing gate's log-only mode. Every existing check below still runs.
+    const _access = accessFor(action);
+    if (!_access) return res.status(404).json({ ok: false, error: 'unknown_action' });
+    if (_access.check === 'here' && !_access.roles.includes(await _sessionRole(req))) return res.status(401).json({ ok: false, error: _access.alsoGated && _gatedAction ? 'publisher_session_required' : 'session_required', message: 'Sign in to MMMOS again, then retry.' });
     // SRV-STUDIO-V2-017 — publishing sign-in gate (see PUBLISH_GATED_ACTIONS). In-process callers such as
     // the SRV Studio V2 pilot call youtubeUploadVideo directly after their own CEO check and never pass here.
     if (!_gatedAction && SESSION_GATED_ACTIONS.has(action)) {

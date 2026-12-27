@@ -17,6 +17,8 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+import { requireRole } from '../../lib/roleSession.mjs';
+import { bearerOk } from '../../lib/cronAuth.mjs';
 
 // Channel ID → display name
 const CHANNEL_NAME = {
@@ -391,6 +393,10 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'GET or POST only' });
+
+  // The weekly schedule (CRON_SECRET) or the CEO may do everything here; Family may only read the latest report on its Home screen.
+  const readsReport = req.method === 'GET' && req.query?.gen !== '1' && req.query?.type !== 'shortform';
+  if (!bearerOk(req.headers, process.env.CRON_SECRET) && !(await requireRole(req, res, readsReport ? ['ceo', 'family'] : ['ceo'], { fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;
 
   // Short-Form Intelligence route
   if (req.method === 'GET' && req.query?.type === 'shortform') {

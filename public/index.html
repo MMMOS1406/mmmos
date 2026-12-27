@@ -521,7 +521,7 @@ const MMM_DIRECT_FALLBACK=false;   // CEO-017F stage 3a: the page makes no direc
   }
   window.fetch=async function(input,init){
     const url=typeof input==='string'?input:(input&&input.url)||'';
-    if(typeof input==='string'&&input.indexOf('/api/ops')===0&&input.indexOf('action=db_proxy')<0){   // STAGE 4: same-origin API calls carry the signed-in role's session in HEADERS (never in the URL) so the server can refuse anonymous callers
+    if(typeof input==='string'&&/^\/api\/(ops|generate|queue\/|youtube\/|packages\/sync|reports\/weekly|tiktok\/)/.test(input)&&input.indexOf('action=db_proxy')<0){   // STAGE 4: same-origin API calls carry the signed-in role's session in HEADERS (never in the URL) so the server can refuse anonymous callers
       const tk0=tokens(); const hd=Object.assign({},(init&&init.headers)||{});
       if(tk0.ceo_session_token&&!hd['X-MMM-CEO-Session'])hd['X-MMM-CEO-Session']=tk0.ceo_session_token;
       if(tk0.operator_session_token)hd['X-MMM-Operator-Session']=tk0.operator_session_token;

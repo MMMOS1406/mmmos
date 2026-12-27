@@ -93,11 +93,12 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x'); const chunks = []; for await (const c of req) chunks.push(c); const raw = Buffer.concat(chunks);
-      if (url.pathname === '/api/ops') {
+      const side = { '/api/generate': 'generate.js', '/api/queue/status': 'queue.js', '/api/queue/add': 'queue.js', '/api/queue/process': 'queue.js', '/api/youtube/detect': 'youtube/detect.js', '/api/packages/sync': 'youtube/detect.js', '/api/youtube/status': 'youtube/status.js', '/api/reports/weekly': 'reports/weekly.js', '/api/tiktok/status': 'tiktok/sync.js', '/api/tiktok/sync': 'tiktok/sync.js' }[url.pathname];
+      if (url.pathname === '/api/ops' || side) {
         let body = {}; try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch (_) { body = {}; }
         const headers = { ...req.headers, origin: req.headers.origin || 'http://127.0.0.1' };
         const r = { statusCode: 200, headersSent: false, setHeader(k, v) { res.setHeader(k, v); }, getHeader(k) { return res.getHeader(k); }, removeHeader(k) { res.removeHeader(k); }, status(c) { this.statusCode = c; return this; }, json(o) { res.writeHead(this.statusCode, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); return this; }, send(t) { res.writeHead(this.statusCode); res.end(typeof t === 'object' && !Buffer.isBuffer(t) ? JSON.stringify(t) : t); return this; }, end(t) { res.writeHead(this.statusCode); res.end(t); return this; }, write(t) { res.write(t); } };
-        return await handler({ method: req.method, query: Object.fromEntries(url.searchParams), headers, body, socket: req.socket, url: req.url }, r);
+        return await (side ? (await import(pathToFileURL(path.join(repo, 'api', side)).href)).default : handler)({ method: req.method, query: Object.fromEntries(url.searchParams), headers, body, socket: req.socket, url: req.url }, r);
       }
       if (url.pathname.startsWith('/__sb/')) {
         if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }

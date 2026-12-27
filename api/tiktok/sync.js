@@ -5,6 +5,7 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 import { verifyCronSignature } from '../../lib/cronAuth.mjs';   // G1/S-A
+import { requireRole } from '../../lib/roleSession.mjs';
 import { ceoSessionOk } from '../../lib/ceoSession.mjs';   // G1/S-A
 
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -249,7 +250,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method === 'GET') return handleStatus(req, res);
+  if (req.method === 'GET') { if (await requireRole(req, res, ['ceo', 'operator', 'family'], { fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY })) await handleStatus(req, res); return; }   // every role's screens read it after sign-in
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   // G1/S-A — this endpoint spends TikTok API quota with a stored refresh token: only the daily job (derived signature, scope "sync") or a signed-in CEO may call it.
