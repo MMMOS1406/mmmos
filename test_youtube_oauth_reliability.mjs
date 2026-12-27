@@ -84,7 +84,7 @@ async function runCallback({ fetchMock, channelTarget }) {
     const { req, res } = makeReqRes({ channelTarget });
     let redirectedTo = null;
     res.redirect = (code, url) => { redirectedTo = url; };
-    await mod.default(req, res);
+    await (await import('./tests/connect/asCeo.mjs')).asCeo(mod.default, 'youtube')(req, res);   // a CEO-started connection
     return redirectedTo;
   } finally {
     global.fetch = realFetch;

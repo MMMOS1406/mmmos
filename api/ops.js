@@ -26,6 +26,7 @@ import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — rea
 import { accessFor } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
 import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
+import { newStart as _connectNew, isService as _connectService, sameOrigin as _connectSameOrigin } from '../lib/connectStart.mjs'; // account connections start here, CEO only
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
 import { buildDashboard as _gdBuild } from '../lib/growthDecisions.mjs'; // Growth Decision Center model + recommendations (pure)
 import { buildHomeCard as _hiBuild } from '../lib/homeInsights.mjs'; // CEO homepage business card model (pure)
@@ -8278,6 +8279,14 @@ async function setYtThumbnail(req, res) {
   } catch(e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
+}
+
+async function connectStart(req, res) {
+  if (!(await _requireCeoSessionStrict(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  if (req.method !== 'POST' || !_connectSameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+  const b = req.body || {}; if (!_connectService(b.service)) return res.status(400).json({ ok: false, error: 'unknown_service' });
+  const s = _connectNew({ service: b.service, query: b.query, secret: (await _ceoLoadAuthConfig()).sessionSecret, now: Date.now() });
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('Set-Cookie', s.setCookie); return res.status(200).json({ ok: true, url: s.url });
 }
 
 // v13.54.1 — diagnostic: returns the currently-stored YouTube scope per channel.
@@ -21415,6 +21424,7 @@ export default async function handler(req, res) {
     if (action === 'set_yt_thumbnail')           return await setYtThumbnail(req, res); // v13.69.8
     if (action === 'youtube_video_status')       return await youtubeVideoStatus(req, res);
     if (action === 'youtube_check_scope')        return await youtubeCheckScope(req, res); // v13.54.1
+    if (action === 'connect_start')                  return await connectStart(req, res);               // CEO only: start connecting a YouTube, TikTok or Instagram account
     if (action === 'youtube_analytics_pull')     return await youtubeAnalyticsPull(req, res); // v13.57.9
     if (action === 'youtube_snapshot_now')       return await youtubeSnapshotNow(req, res); // v13.58.0
     if (action === 'analytics_foundation')       return await analyticsFoundationReport(req, res); // v13.58.0

@@ -14,7 +14,7 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; out.push((c ? 'PASS ' : 'F
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srv031-'));
 const oldSrc = execFileSync('git', ['-C', repo, 'show', 'e154a20:api/youtube/callback.js'], { encoding: 'utf8' });
 fs.writeFileSync(path.join(tmp, 'callback.pre031.mjs'), oldSrc);
-const NEW = (await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default;
+const NEW = (await import(pathToFileURL(path.join(repo, 'tests/connect/asCeo.mjs')).href)).asCeo((await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default, 'youtube');   // every call is a CEO-started one; refusals without it: tests/connect
 const OLD = (await import(pathToFileURL(path.join(tmp, 'callback.pre031.mjs')).href)).default;
 const L = await import(pathToFileURL(path.join(repo, 'lib/srvStudioV2OAuth.mjs')).href);
 

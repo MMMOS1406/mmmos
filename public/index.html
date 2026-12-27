@@ -2976,9 +2976,17 @@ function calculateIntelligence(ch){
   return{trend,growthClass,growthColor:color,badgeStyle:makeStyle(color,0.15),trendStyle:`font-size:14px;font-weight:700;color:${color}`,avgViews,momentum,consistency};
 }
 
+// Connecting an account starts on the server, which checks the CEO session and ties the start to this browser for 15 minutes.
+async function _connectOpen(service,query){
+  try{
+    const r=await _ceoAuthedFetch('/api/ops?action=connect_start',{service,query:query||{}}); const j=await r.json();
+    if(j&&j.ok===true&&j.url){ window.location.href=j.url; return; }
+    alert(j&&j.error==='ceo_authorization_required'?'Sign in again as CEO, then try again.':'Could not start the connection. Try again.');
+  }catch(e){ alert('Could not start the connection. Try again.'); }
+}
 async function ytConnect(){
   console.log('[v12.5] Starting YouTube OAuth...');
-  window.location.href='/api/youtube/auth';
+  await _connectOpen('youtube');
 }
 
 // v13.56.0 — Per-channel OAuth. Triggers Google consent specifically targeting one brand
@@ -2989,7 +2997,7 @@ async function ytConnectChannel(channelTitle){
   const proceed = confirm('Reconnect "' + channelTitle + '"?\n\nGoogle will ask you to pick an account.\n\n👉 On the consent screen, you MUST select "' + channelTitle + '" (or the matching brand account).\n\nIf you pick the wrong one, the upload token will be saved to the wrong channel.\n\nClick OK to proceed.');
   if(!proceed) return;
   console.log('[v13.56.0] Starting per-channel YouTube OAuth · target:', channelTitle);
-  window.location.href='/api/youtube/auth?channel_target=' + encodeURIComponent(channelTitle);
+  await _connectOpen('youtube',{channel_target:channelTitle});
 }
 
 // v13.54.4 — Force YouTube upload of the latest enhanced package, bypassing the task UI.
@@ -3682,7 +3690,7 @@ function ytHandleCallbackParams(){
 
 function ttConnect(){
   console.log('[v12.5] Starting TikTok OAuth...');
-  window.location.href='/api/tiktok/auth';
+  _connectOpen('tiktok');
 }
 
 // v16.8.0 — CEO Decision (Standardize TikTok OAuth): per-account Reconnect, mirrors
@@ -3695,7 +3703,7 @@ function ttConnectAccount(openId, engine, displayName){
   const proceed = confirm('Reconnect "' + name + '"?\n\nTikTok will ask you to log in.\n\n👉 You MUST select the "' + name + '" account.\n\nIf you pick a different one, nothing will be saved — you can just try again.\n\nClick OK to proceed.');
   if(!proceed) return;
   console.log('[v16.8.0] Starting per-account TikTok OAuth · target:', name, openId);
-  window.location.href='/api/tiktok/auth?engine=' + encodeURIComponent(engine||'') + '&target_open_id=' + encodeURIComponent(openId);
+  _connectOpen('tiktok',{engine:engine||'',target_open_id:openId});
 }
 
 function ttDisconnect(){
@@ -3926,7 +3934,7 @@ async function refreshTikTokDiagnostics(){
 // ── INSTAGRAM ──────────────────────────────────────────────────────────────
 function igConnect(){
   console.log('[v12.5] Starting Instagram OAuth...');
-  window.location.href='/api/instagram/auth';
+  _connectOpen('instagram');
 }
 
 function igDisconnect(){
