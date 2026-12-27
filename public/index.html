@@ -4088,6 +4088,7 @@ function selectUser(id){
   document.getElementById('userList').style.display='none';
   document.getElementById('pinBox').style.display='block';
   setTimeout(()=>document.getElementById('pinInput').focus(),100);
+  if(id==='va')_vaBrowserTrySignIn(); // AUTH01 option E: no PIN needed if the CEO approved this browser
 }
 function showUsers(){document.getElementById('userList').style.display='block';document.getElementById('pinBox').style.display='none';}
 
@@ -4098,6 +4099,7 @@ async function _activateUser(user){
   document.getElementById('loginScreen').style.display='none';
   document.getElementById('appScreen').classList.add('show');
   document.getElementById('userLabel').textContent=currentUser.emoji+' '+(currentUser.name||'').split(' ')[0];
+  if(user.id==='va')await _vaBrowserRenew(); // AUTH01 option E: a remembered VA pass that ended while the page was closed
   await loadAppState();
   const _statusChecks=Promise.all([ytCheckStatus(), ttCheckStatus(), igCheckStatus()]);
   _statusChecks.then(()=>{
@@ -4150,8 +4152,64 @@ async function _ceoAuthedFetch(url, bodyObj){
 function _operatorGetSessionToken(){
   try{ const raw=sessionStorage.getItem('mmm_operator_session'); if(!raw)return null; const obj=JSON.parse(raw); if(!obj||!obj.token)return null; if(obj.expires_at&&Date.parse(obj.expires_at)<Date.now())return null; return obj.token; }catch{ return null; }
 }
-function _operatorSetSessionToken(token,expiresAt){
-  try{ sessionStorage.setItem('mmm_operator_session', JSON.stringify({token,expires_at:expiresAt})); }catch{}
+function _operatorSetSessionToken(token,expiresAt,remembered){
+  try{ sessionStorage.setItem('mmm_operator_session', JSON.stringify(Object.assign({token,expires_at:expiresAt},remembered?{remembered:true}:{}))); }catch{}
+}
+// AUTH01 option E — remembered VA browser. The cookie is invisible to this page; the device key can sign here but cannot be exported.
+// Off by default on the server: then every call below is refused and the VA signs in with the PIN as before.
+function _vaKeyStore(mode,fn){
+  return new Promise(function(ok,no){ const o=indexedDB.open('mmm_va_browser',1); o.onupgradeneeded=function(){o.result.createObjectStore('k');}; o.onerror=function(){no(o.error);};
+    o.onsuccess=function(){ const db=o.result; const t=db.transaction('k',mode); const r=fn(t.objectStore('k')); t.oncomplete=function(){db.close();ok(r&&r.result);}; t.onerror=t.onabort=function(){db.close();no(t.error);}; }; });
+}
+async function _vaBrowserSession(){   // true when this browser is remembered and a fresh 12 h pass was stored
+  try{
+    const key=await _vaKeyStore('readonly',function(s){return s.get('key');}); if(!key)return false;
+    const at=Date.now(); const raw=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode('mmmos-va-browser:'+at)));
+    const sig=btoa(String.fromCharCode.apply(null,raw)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const r=await fetch('/api/ops?action=va_browser_session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({at,sig})}); const j=await r.json();
+    if(!j||j.ok!==true||!j.operator_session_token)return false;
+    return j;
+  }catch(e){ return false; }
+}
+async function _vaBrowserTrySignIn(){   // called when "VA" is chosen on the sign-in screen; the PIN box is already showing
+  const want=selectedUser; const j=await _vaBrowserSession(); if(!j||currentUser||selectedUser!==want||document.getElementById('pinBox').style.display==='none')return;
+  _operatorSetSessionToken(j.operator_session_token,j.expires_at,true); document.getElementById('pinInput').value=''; await _activateUser(want);
+}
+let _vaRenewing=false;
+async function _vaBrowserRenew(){   // keeps a remembered VA signed in: renews in the last hour of the 12 h pass, or when the Mac wakes up after it ended
+  if(_vaRenewing||!currentUser||currentUser.id!=='va')return; let o=null; try{o=JSON.parse(sessionStorage.getItem('mmm_operator_session')||'null');}catch(e){}
+  if(!o||!o.remembered||Date.parse(o.expires_at)-Date.now()>3600000)return;
+  _vaRenewing=true; try{ const j=await _vaBrowserSession(); if(j&&currentUser&&currentUser.id==='va')_operatorSetSessionToken(j.operator_session_token,j.expires_at,true); }finally{_vaRenewing=false;}
+}
+setInterval(_vaBrowserRenew,5*60000); document.addEventListener('visibilitychange',function(){if(!document.hidden)_vaBrowserRenew();}); window.addEventListener('focus',_vaBrowserRenew);
+async function _vaBrowserAsk(){   // VA → System: ask the CEO to remember this browser
+  const el=document.getElementById('vabrowser-msg'); const say=function(t){if(el)el.textContent=t;};
+  try{
+    const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']); const pub=await crypto.subtle.exportKey('jwk',kp.publicKey);
+    const r=await _publishAuthedFetch('/api/ops?action=va_browser_request',{device_key:{kty:pub.kty,crv:pub.crv,x:pub.x,y:pub.y}}); const j=await r.json();
+    if(!j.ok){ say(j.error==='remembered_browser_off'?'The CEO has not turned this on.':j.error==='va_pin_session_required'?'Sign out and sign in with the PIN first, then ask again.':'Not sent. Try again.'); return; }
+    await _vaKeyStore('readwrite',function(s){return s.put(kp.privateKey,'key');});
+    say('Code '+j.code+'. The CEO can approve it for '+j.expires_in_minutes+' minutes under System → Integrations.');
+  }catch(e){ say('This browser cannot be remembered. Use the PIN.'); }
+}
+function _vaBrowserAskHtml(){
+  setTimeout(async function(){ try{ const r=await _publishAuthedFetch('/api/ops?action=operator_check_session',{}); const j=await r.json(); const c=document.getElementById('vabrowser-ask'); if(c&&j&&j.remember_browser===true)c.style.display='block'; }catch(e){} },0);   // hidden unless the CEO has turned it on
+  return `<div class="card" id="vabrowser-ask" style="display:none;padding:14px;margin:12px 0"><div style="font-size:12px;font-weight:700;color:var(--text)">Remember this browser</div>
+    <div style="font-size:11px;color:var(--dim);margin:6px 0 10px">Sign in here without the PIN. The CEO must approve it.</div>
+    <button onclick="_vaBrowserAsk()" style="padding:8px 12px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11px;font-weight:700;cursor:pointer">Ask the CEO</button>
+    <div id="vabrowser-msg" style="font-size:11px;color:var(--dim);margin-top:8px"></div></div>`;
+}
+async function _vaBrowserAdmin(op,code){   // CEO card
+  const el=document.getElementById('vabrowser-admin'); if(!el)return; const day=function(s){return new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
+  const btn=function(l,o,c){return '<button onclick="_vaBrowserAdmin(\''+o+'\''+(c?',\''+c+'\'':'')+')" style="padding:6px 10px;margin:8px 6px 0 0;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11px;cursor:pointer">'+l+'</button>';};
+  try{
+    const r=await _ceoAuthedFetch('/api/ops?action=va_browser_admin',Object.assign({op},code?{code}:{})); const d=await r.json();
+    if(!d.ok){ el.innerHTML=(d.error==='no_matching_request'?'That request has ended. Ask the VA to send a new one.':d.error==='ceo_authorization_required'?'Sign in again as CEO.':'Not available right now.')+'<br>'+btn('Refresh','status'); return; }
+    const b=d.browser; const names={active:'Remembered',removed:'Removed',expired:'Ended',pin_changed:'Ended: the VA PIN was changed'};
+    el.innerHTML='<b>'+(d.on?'On':'Off: the VA signs in with the PIN')+'</b>'+(b?'<br>Browser: '+names[b.state]+(b.state==='active'?' · last used '+day(b.last_used_at)+' · ends '+day(b.ends_at)+' at the latest':''):(d.on?'<br>Browser: none':''))
+      +(d.waiting?'<br><b>Waiting for approval: code '+d.waiting.code+'</b>. Approve only if the VA browser shows the same code. It replaces any browser remembered now.':'')+'<br>'
+      +(d.waiting?btn('Approve '+d.waiting.code,'approve',d.waiting.code):'')+(d.waiting?btn('Decline','decline'):'')+(b&&b.state==='active'?btn('Remove browser','remove'):'')+btn(d.on?'Turn off':'Turn on',d.on?'off':'on')+btn('Refresh','status');
+  }catch(e){ el.textContent='Not available right now.'; }
 }
 function _operatorClearSessionToken(){
   try{ sessionStorage.removeItem('mmm_operator_session'); }catch{}
@@ -4352,7 +4410,7 @@ function renderTab(tab){
   currentTab=tab;
   // ── v12.10 VA Operator Mode ──
   if(currentUser&&currentUser.id==='va'&&tab!=='factory'){
-    document.getElementById('mainContent').innerHTML=renderVAOperatorMode(tab);
+    document.getElementById('mainContent').innerHTML=renderVAOperatorMode(tab)+(tab==='system'?_vaBrowserAskHtml():''); // AUTH01 option E: the card stays hidden unless the CEO turned it on
     return;
   }
   currentTab=tab;activeExec=null;
@@ -25076,7 +25134,7 @@ function renderIntegrations(){
 // SRV-STUDIO-V2-017 — Publishing sign-in (CEO only). Sets the VA PIN the server checks and the enforcement
 // switch; both live server-side in ceo_auth_config. Status is read after render, never cached in app state.
 function _publishAuthCardHtml(){
-  setTimeout(function(){ _publishAuthRefresh(); }, 0);
+  setTimeout(function(){ _publishAuthRefresh(); _vaBrowserAdmin('status'); }, 0);
   return `<div class="card-title" style="font-size:10px;font-weight:700;color:var(--dim);letter-spacing:2px;text-transform:uppercase;margin:16px 0 10px;font-family:'JetBrains Mono',monospace">Publishing sign-in</div>
     <div class="card" id="pubauth-card" style="padding:14px;margin-bottom:10px">
       <div id="pubauth-status" style="font-size:12px;color:var(--dim)">Checking…</div>
@@ -25090,6 +25148,7 @@ function _publishAuthCardHtml(){
         <button onclick="_publishAuthSetMode('auto')" style="padding:6px 10px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11px;cursor:pointer">Automatic</button>
       </div>
       <div id="pubauth-msg" style="font-size:11px;color:var(--dim);margin-top:8px"></div>
+      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:12px;color:var(--dim)">Remembered VA browser<div id="vabrowser-admin" style="margin-top:4px;line-height:1.6">Checking…</div></div>
     </div>`;
 }
 async function _publishAuthRefresh(){

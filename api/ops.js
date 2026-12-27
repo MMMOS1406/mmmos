@@ -21,6 +21,7 @@ import * as _finImp from '../lib/finImport.mjs'; // Finance V2 3A: read-only fin
 import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect as _planDisconnect, safeDbError as _safeDbError } from '../lib/finCrypto.mjs'; // Finance V2 2A: AES-256-GCM credential vault (keys from environment only; DEFAULT OFF — with no keys configured behaviour is unchanged)
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
+import * as VB from '../lib/vaBrowser.mjs'; // AUTH01 option E preview: one remembered browser for the VA (off unless ceo_auth_config.va_browser_access = 'on')
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
 import { accessFor } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
 import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
@@ -352,7 +353,7 @@ async function _publisherFromRequest(req) {
   try {
     const [cfg, pub] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad()]);
     if (!pub.pinHash) return null;
-    return _operatorVerifySession(token, _operatorSecret(cfg.sessionSecret), pub.pinHash.slice(0, 12)) ? { role: 'operator' } : null;
+    return _operatorVerifySession(token, _operatorSecret(cfg.sessionSecret), pub.pinHash.slice(0, 12)) || await _vaBrowserPassOk(token, cfg) ? { role: 'operator' } : null;
   } catch (e) {
     console.error('[publish-auth] operator verify failed:', e.message);
     return null;
@@ -410,7 +411,68 @@ async function operatorLogin(req, res) {
 
 async function operatorCheckSession(req, res) {
   const who = await _publisherFromRequest(req);
-  return res.status(200).json({ ok: !!(who && who.role === 'operator') });
+  const ok = !!(who && who.role === 'operator'); let ask = false; if (ok) { try { ask = (await _vaBrowserLoad()).on; } catch (_) {} }   // AUTH01 option E: the page shows "Remember this browser" only while the CEO has it on
+  return res.status(200).json(ask ? { ok, remember_browser: true } : { ok });
+}
+
+// ── AUTH01 option E PREVIEW — one remembered browser for the VA (lib/vaBrowser.mjs) ─────────────────────────
+// Three rows in ceo_auth_config, always read fresh so the switch and a removal work at once: the switch, the approved browser, the request waiting for the CEO.
+async function _vaBrowserLoad() {
+  const m = {}; for (const r of (await sbGet(`ceo_auth_config?key=in.(${VB.SWITCH_KEY},${VB.GRANT_KEY},${VB.REQUEST_KEY},operator_pin_hash_production)&select=key,value`)) || []) m[r.key] = r.value;
+  return { on: m[VB.SWITCH_KEY] === 'on', rows: m, pv: VB.pinMark(m.operator_pin_hash_production), grantRaw: m[VB.GRANT_KEY], grant: VB.parseRow(m[VB.GRANT_KEY]), request: VB.parseRow(m[VB.REQUEST_KEY]) };
+}
+async function _vaBrowserPassOk(token, cfg) {   // a 12 h pass from the remembered browser counts only while that browser is still approved
+  if (!VB.readPass(token, VB.passKey(cfg.sessionSecret), Date.now())) return false;   // no database read for anything else
+  return VB.passStillGood(token, cfg.sessionSecret, (await _vaBrowserLoad()).rows, Date.now());
+}
+async function vaBrowserSession(req, res) {   // cookie + device key → 12 h VA pass. Every refusal gives the same answer; the page then shows the PIN.
+  const no = (why) => { console.warn('[va-browser] refused · ' + why); return res.status(401).json({ ok: false, error: 'browser_not_remembered' }); };
+  try {
+    res.setHeader('Cache-Control', 'no-store'); if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return no('origin');
+    const c = VB.fromCookie(req.headers.cookie); if (!c) return no('no_cookie');
+    const b = req.body || {}, cfg = await _ceoLoadAuthConfig();
+    for (let i = 0; i < 3; i++) {   // again only if another tab renewed at the same moment
+    const v = await _vaBrowserLoad(), now = Date.now(), g = v.grant; if (!v.on) return no('off');
+    if (!g || g.id !== c.id || !VB.secretMatches(c.secret, g.hash)) return no('unknown');
+    const st = VB.grantState(g, now, v.pv); if (st !== 'active') return no(st);
+    if (!VB.proofOk({ at: b.at, sig: b.sig, jwk: g.jwk, now })) return no('device_key');
+    // written only if the row is still exactly what was checked, so a removal at the same moment always wins
+    const next = { ...g, last_used_at: new Date(now).toISOString() };
+    if (!(await sbPatch('ceo_auth_config', `key=eq.${VB.GRANT_KEY}&value=eq.${encodeURIComponent(v.grantRaw)}`, { value: JSON.stringify(next) }))) continue;
+    return res.status(200).json({ ok: true, operator_session_token: VB.signPass({ g, now, key: VB.passKey(cfg.sessionSecret) }), expires_at: new Date(VB.passExpiry(g, now)).toISOString() });
+    }
+    return no('changed');
+  } catch (e) { return no('error ' + e.message); }
+}
+async function vaBrowserRequest(req, res) {   // the VA, signed in with the PIN, asks for this browser to be remembered. Nothing is granted until the CEO approves.
+  try {
+    res.setHeader('Cache-Control', 'no-store'); if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+    const [cfg, pub, v] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(true), _vaBrowserLoad()]);
+    const tok = (req.body || {}).operator_session_token || req.headers['x-mmm-operator-session'];
+    if (!pub.pinHash || !_operatorVerifySession(tok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return res.status(401).json({ ok: false, error: 'va_pin_session_required' });   // a remembered browser cannot renew its own approval
+    if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
+    const jwk = VB.cleanKey((req.body || {}).device_key); if (!jwk) return res.status(400).json({ ok: false, error: 'device_key_required' });
+    const n = VB.newRequest({ jwk, pv: v.pv, now: Date.now() }); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, JSON.stringify(n.row));
+    res.setHeader('Set-Cookie', VB.cookieHeader(n.row.id, n.secret)); return res.status(200).json({ ok: true, code: VB.codeFor(n.row.id), expires_in_minutes: VB.REQUEST_MS / 60000 });   // the cookie's value is never in the answer
+  } catch (e) { console.error('[va-browser] request failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
+}
+async function vaBrowserAdmin(req, res) {   // CEO only: status, on, off, approve, remove
+  if (!(await _requireCeoSessionStrict(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+  const b = req.body || {}, now = Date.now();
+  try {
+    res.setHeader('Cache-Control', 'no-store'); let v = await _vaBrowserLoad();
+    if (b.op === 'on' || b.op === 'off') await _ceoAuthConfigUpsert(VB.SWITCH_KEY, b.op);
+    else if (b.op === 'approve') {
+      const r = v.request; if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
+      if (VB.requestState(r, now) !== 'waiting' || r.pv !== v.pv || typeof b.code !== 'string' || b.code !== VB.codeFor(r.id)) return res.status(409).json({ ok: false, error: 'no_matching_request' });
+      const at = new Date(now).toISOString(); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: r.id, hash: r.hash, jwk: r.jwk, pv: r.pv, approved_at: at, last_used_at: at }));
+    } else if (b.op === 'decline') await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}');
+    else if (b.op === 'remove') { await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); if (v.grant) await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: v.grant.id, approved_at: v.grant.approved_at, last_used_at: v.grant.last_used_at, removed_at: new Date(now).toISOString() })); }
+    else if (b.op !== 'status') return res.status(400).json({ ok: false, error: 'unknown_op' });
+    v = await _vaBrowserLoad(); const g = v.grant, rs = VB.requestState(v.request, now);
+    return res.status(200).json({ ok: true, on: v.on, browser: g ? { state: VB.grantState(g, now, v.pv), approved_at: g.approved_at, last_used_at: g.last_used_at, ends_at: new Date(Date.parse(g.approved_at) + VB.MAX_MS).toISOString() } : null, waiting: v.on && rs === 'waiting' ? { code: VB.codeFor(v.request.id), requested_at: v.request.requested_at } : null });
+  } catch (e) { console.error('[va-browser] admin failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
 }
 
 // ── CEO-017B — authenticated data proxy: the browser no longer talks to the database with the public key ─────
@@ -422,7 +484,7 @@ async function _sessionRole(req) {
   try {
     const [cfg, pub, fam] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(), _familyLoad()]);
     const opTok = src.operator_session_token || (req.headers && req.headers['x-mmm-operator-session']), famTok = src.family_session_token || (req.headers && req.headers['x-mmm-family-session']);   // STAGE 4: header form so tokens stay out of URLs
-    if (opTok && pub.pinHash && _operatorVerifySession(opTok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return 'operator';
+    if (opTok && pub.pinHash && (_operatorVerifySession(opTok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash)) || await _vaBrowserPassOk(opTok, cfg))) return 'operator';
     if (famTok && fam.pinHash && _familyVerifySession(famTok, _familySecret(cfg.sessionSecret), pinFingerprint(fam.pinHash))) return 'family';
   } catch (e) { console.error('[db-proxy] session check failed:', e.message); }
   return null;
@@ -21499,6 +21561,9 @@ export default async function handler(req, res) {
     if (action === 'family_check_session')           return await familyCheckSession(req, res);         // CEO-017A
     if (action === 'auth_set_family_pin')            return await authSetFamilyPin(req, res);           // CEO-017A (CEO session required)
     if (action === 'operator_check_session')         return await operatorCheckSession(req, res);       // SRV-STUDIO-V2-017
+    if (action === 'va_browser_session')             return await vaBrowserSession(req, res);           // AUTH01 option E (cookie + device key; off by default)
+    if (action === 'va_browser_request')             return await vaBrowserRequest(req, res);           // AUTH01 option E (VA signed in with the PIN)
+    if (action === 'va_browser_admin')               return await vaBrowserAdmin(req, res);             // AUTH01 option E (CEO)
     if (action === 'publish_auth_status')            return await publishAuthStatus(req, res);          // SRV-STUDIO-V2-017 (CEO)
     if (action === 'publish_auth_set_operator_pin')  return await publishAuthSetOperatorPin(req, res);  // SRV-STUDIO-V2-017 (CEO)
     if (action === 'publish_auth_set_mode')          return await publishAuthSetMode(req, res);         // SRV-STUDIO-V2-017 (CEO)
