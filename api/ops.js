@@ -192,7 +192,7 @@ async function requireCeoSession(req) {
   const src = (req.method === 'POST' ? req.body : req.query) || {};
   // CEO-017F: the token may also arrive in the X-MMM-CEO-Session header so it never appears in a URL; body/query still accepted for older open tabs.
   const token = src.ceo_session_token || (req.headers && req.headers['x-mmm-ceo-session']);
-  if (!token) return false;
+  if (!token || VB.isAgentBrowser(req)) return false;   // AUTH01: a CEO sign-in never counts in the music agent's browser
   try {
     const cfg = await _ceoLoadAuthConfig();
     return !!_ceoVerifySession(token, cfg.sessionSecret);
@@ -407,14 +407,14 @@ async function operatorLogin(req, res) {
   }
   if (sec.failCount || sec.lockedUntil) await _ceoAuthConfigUpsert('operator_login_security_production', JSON.stringify({ failCount: 0, lastAttemptAt: new Date(now).toISOString() })).catch(() => {});
   const exp = now + OPERATOR_SESSION_TTL_MS;
-  const token = _ceoSignSession({ sub: 'operator', iat: now, exp, pv: pub.pinHash.slice(0, 12) }, _operatorSecret(cfg.sessionSecret));
+  const token = _ceoSignSession({ sub: 'operator', iat: now, exp, pv: pub.pinHash.slice(0, 12), ...(VB.isAgentBrowser(req) ? { as: VM.ID } : {}) }   /* AUTH01: the VA PIN in the agent's browser gives the agent's limits, not the VA role */, _operatorSecret(cfg.sessionSecret));
   return res.status(200).json({ ok: true, operator_session_token: token, expires_at: new Date(exp).toISOString() });
 }
 
 async function operatorCheckSession(req, res) {
   const who = await _publisherFromRequest(req);
   const ok = !!(who && who.role === 'operator'); let ask = false; if (ok) { try { ask = (await _vaBrowserLoad()).on; } catch (_) {} }   // AUTH01 option E: the page shows "Remember this browser" only while the CEO has it on
-  return res.status(200).json({ ok, ...(req._agent && ok ? { signed_in_as: req._agent } : ask ? { remember_browser: true } : {}) });   // a remembered browser is told who it is
+  return res.status(200).json({ ok, ...(req._agent && ok ? { signed_in_as: req._agent } : {}), ...(ask ? { remember_browser: true } : {}) });   // a remembered browser is told who it is
 }
 
 // ── AUTH01 option E PREVIEW — one remembered browser for the VA (lib/vaBrowser.mjs) ─────────────────────────
@@ -442,7 +442,8 @@ async function _agentPackagesOk(ids, untagged) {
 }
 async function _agentDataOk(method, path, bodyStr) {
   let body = null; try { body = bodyStr ? JSON.parse(bodyStr) : null; } catch (_) { return false; }
-  const d = VM.decideData({ method, path, body }); return d.allow && (!d.packageIds || await _agentPackagesOk(d.packageIds, d.untagged));
+  const d = VM.decideData({ method, path, body }); const may = d.allow && (!d.packageIds || await _agentPackagesOk(d.packageIds, d.untagged));
+  if (may && method !== 'GET' && method !== 'HEAD') console.log(`[agent] ${VM.ID} saved ${d.packageIds ? 'package ' + d.packageIds.join(' ') : 'its task list'}`); return may;   // sent to the database; the answer decides whether it was stored
 }
 async function vaBrowserSession(req, res) {   // cookie + device key → 12 h VA pass. Every refusal gives the same answer; the page then shows the PIN.
   const no = (why) => { console.warn('[va-browser] refused · ' + why); return res.status(401).json({ ok: false, error: 'browser_not_remembered' }); };
@@ -468,11 +469,11 @@ async function vaBrowserRequest(req, res) {   // the VA, signed in with the PIN,
     res.setHeader('Cache-Control', 'no-store'); if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
     const [cfg, pub, v] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(true), _vaBrowserLoad()]);
     const tok = (req.body || {}).operator_session_token || req.headers['x-mmm-operator-session'];
-    if (!pub.pinHash || !_operatorVerifySession(tok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return res.status(401).json({ ok: false, error: 'va_pin_session_required' });   // a remembered browser cannot renew its own approval
+    const was = pub.pinHash && _operatorVerifySession(tok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash)); if (!was) return res.status(401).json({ ok: false, error: 'va_pin_session_required' });   // a remembered browser cannot renew its own approval
     if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
     const jwk = VB.cleanKey((req.body || {}).device_key); if (!jwk) return res.status(400).json({ ok: false, error: 'device_key_required' });
     const n = VB.newRequest({ jwk, pv: v.pv, now: Date.now() }); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, JSON.stringify(n.row));
-    res.setHeader('Set-Cookie', VB.cookieHeader(n.row.id, n.secret)); return res.status(200).json({ ok: true, code: VB.codeFor(n.row.id), expires_in_minutes: VB.REQUEST_MS / 60000 });   // the cookie's value is never in the answer
+    res.setHeader('Set-Cookie', VB.cookieHeader(n.row.id, n.secret)); return res.status(200).json({ ok: true, operator_session_token: _ceoSignSession({ ...was, as: VM.ID }, _operatorSecret(cfg.sessionSecret)), code: VB.codeFor(n.row.id), expires_in_minutes: VB.REQUEST_MS / 60000 });   // the cookie's value is never in the answer
   } catch (e) { console.error('[va-browser] request failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
 }
 async function vaBrowserAdmin(req, res) {   // CEO only: status, on, off, approve, remove
