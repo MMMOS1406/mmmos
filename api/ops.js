@@ -430,19 +430,16 @@ async function _vaBrowserPassOk(token, cfg) {   // a 12 h pass from the remember
 // AUTH01: a remembered browser is the music agent, VA-MUSIC (lib/vaMusic.mjs). Returns true when the request was refused here. Requests without such a pass are untouched.
 async function _agentGate(req, res, action) {
   const who = VB.agentOf(req); if (!who) return false;
-  const no = (code, error) => { console.warn(`[agent] ${VM.ID} refused ${error} ${action}`); res.status(code).json({ ok: false, error }); return true; };
+  const no = (code, error) => { console.warn(`[agent] ${VM.ID} refused ${error} ${action}`); res.status(code).json({ ok: false, error, message: VM.SAY[error] }); return true; };
   if (who === 'mixed') return no(400, 'one_identity_only');
   req._agent = who; const d = VM.decide(action, { method: req.method, body: req.body, query: req.query }); if (!d.allow) return no(403, d.reason);
-  if (d.packageIds && !(await _agentPackagesOk(d.packageIds, []))) return no(403, 'business_not_allowed');
+  if (d.packageIds && !(await VM.packagesAllowed(sbGet, d))) return no(403, 'business_not_allowed');
   if (d.filter) { const json = res.json; res.json = function (o) { return json.call(this, VM.keepOwn(o)); }; }
   if (action !== 'db_proxy' && action !== 'operator_check_session') console.log(`[agent] ${who} allowed ${action}`); return false;
 }
-async function _agentPackagesOk(ids, untagged) {
-  try { return VM.packagesOk(await sbGet(`packages?package_id=in.(${ids.join(',')})&select=package_id,engine,task_id`), untagged, await _operatorTaskIds()); } catch (_) { return false; }
-}
 async function _agentDataOk(method, path, bodyStr) {
   let body = null; try { body = bodyStr ? JSON.parse(bodyStr) : null; } catch (_) { return false; }
-  const d = VM.decideData({ method, path, body }); const may = d.allow && (!d.packageIds || await _agentPackagesOk(d.packageIds, d.untagged));
+  const d = VM.decideData({ method, path, body }); const may = d.allow && (!d.packageIds || await VM.packagesAllowed(sbGet, d));
   if (may && method !== 'GET' && method !== 'HEAD') console.log(`[agent] ${VM.ID} saved ${d.packageIds ? 'package ' + d.packageIds.join(' ') : 'its task list'}`); return may;   // sent to the database; the answer decides whether it was stored
 }
 async function vaBrowserSession(req, res) {   // cookie + device key → 12 h VA pass. Every refusal gives the same answer; the page then shows the PIN.
@@ -509,12 +506,12 @@ async function _sessionRole(req) {
   } catch (e) { console.error('[db-proxy] session check failed:', e.message); }
   return null;
 }
-let _opTaskCache = { at: 0, ids: null };
-async function _operatorTaskIds() {   // ids of the SRV tasks (from the shared state, server side, ~20 s cache); null = unavailable → packages fall back to tagged-only (fail closed)
-  if (_opTaskCache.ids && Date.now() - _opTaskCache.at < 20000) return _opTaskCache.ids;
+let _opTaskCache = { at: 0, ids: null, clear: null };
+async function _operatorTaskIds(agent) {   // ids of the SRV tasks (from the shared state, server side, ~20 s cache); null = unavailable → packages fall back to tagged-only (fail closed)
+  if (_opTaskCache.ids && Date.now() - _opTaskCache.at < 20000) return agent ? _opTaskCache.clear : _opTaskCache.ids;
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?key=eq.${DP_STATE_KEY}&select=value`, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, Accept: 'application/json' } });
-    const rows = await r.json(); const ids = spTaskIds(JSON.parse(rows[0].value)); _opTaskCache = { at: Date.now(), ids }; return ids;
+    const rows = await r.json(); const state = JSON.parse(rows[0].value), ids = spTaskIds(state), clear = VM.clearTaskIds(state); _opTaskCache = { at: Date.now(), ids, clear }; return agent ? clear : ids;   // the music agent: never a number that another business uses too
   } catch (_) { return null; }
 }
 async function dbProxy(req, res) {
@@ -529,10 +526,14 @@ async function dbProxy(req, res) {
   // STAGE 4 — VA role hardening (server-side): the operator never receives, and can never write, the parts of the shared state that are not SRV production.
   let upPath = String(b.path), upBody = bodyStr;
   if (role === 'operator') {
-    if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) { try { upBody = JSON.stringify(spSanitizeSave(role, JSON.parse(bodyStr || '{}'))); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); } }
+    if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) {
+      let save; try { save = spSanitizeSave(role, JSON.parse(bodyStr || '{}')); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); }
+      if (req._agent) { const a = await VM.stateSave(sbGet, save); if (a.error) { console.warn(`[agent] ${VM.ID} refused ${a.error} db_proxy`); return res.status(403).json({ ok: false, error: a.error }); } save = a.body; }
+      upBody = JSON.stringify(save);
+    }
     if (method === 'GET' || method === 'HEAD') {   // other businesses' rows are never returned to the VA: a business filter is ANDed onto every read of a business table
       const tm = /^([a-z_]+)(\?|$)/.exec(upPath);
-      if (tm) { const f = spReadFilter(tm[1], { taskIds: tm[1] === 'packages' ? await _operatorTaskIds() : undefined }); if (f) upPath += (upPath.includes('?') ? '&' : '?') + f; }
+      if (tm) { const f = spReadFilter(tm[1], { taskIds: tm[1] === 'packages' ? await _operatorTaskIds(req._agent) : undefined }); if (f) upPath += (upPath.includes('?') ? '&' : '?') + f; }
     }
   }
   const headers = { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
@@ -8264,6 +8265,11 @@ async function youtubeUploadVideo(req, res) {
   }
 }
 
+// AUTH01: the music agent may change only a video that YouTube says is on that business's own channel. Unknown = refused.
+async function _agentVideoOnChannel(videoId, accessToken, channelId) {
+  if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(videoId) || !channelId) return false;
+  try { const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' + videoId, { headers: { Authorization: 'Bearer ' + accessToken } }); if (!r.ok) return false; const it = ((await r.json()).items || [])[0]; return !!it && it.id === videoId && it.snippet.channelId === channelId; } catch (_) { return false; }
+}
 // v13.69.8 — Set custom thumbnail on a YouTube video after upload
 async function setYtThumbnail(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'post_only' });
@@ -8281,6 +8287,7 @@ async function setYtThumbnail(req, res) {
     const conn = connTitle ? await _getYoutubeConnectionByTitle(connTitle, { exact: true }) : null;
     if (!conn) return res.status(401).json({ ok: false, error: 'no_yt_connection' });
     const { accessToken } = await _refreshYoutubeToken(conn.refresh_token);
+    if (req._agent && !(await _agentVideoOnChannel(videoId, accessToken, conn.channel_id))) return res.status(403).json({ ok: false, error: 'video_not_on_this_channel' });
     const imgRes = await _publishFetchSource(thumbUrl, {}, false, 'image');
     if (!imgRes.ok) return res.status(500).json({ ok: false, error: 'thumb_fetch_failed' });
     const imgType = (imgRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -8352,7 +8359,7 @@ async function youtubeVideoStatus(req, res) {
   const channelTitle = (req.query && (req.query.channel_title || req.query.channel_handle)) || (req.body && (req.body.channel_title || req.body.channel_handle));
   if (!videoId) return res.status(400).json({ ok: false, error: 'missing_video_id' });
   if (!channelTitle) return res.status(400).json({ ok: false, error: 'missing_channel_title' });
-  const conn = await _getYoutubeConnectionByTitle(channelTitle);
+  const conn = await _getYoutubeConnectionByTitle(channelTitle, { exact: !!req._agent });
   if (!conn || !conn.refresh_token) return res.status(404).json({ ok: false, error: 'no_connection' });
   // OAuth reliability patch (2026-10-17) — this call previously had no try/catch, so a
   // dead refresh token (e.g. invalid_grant) threw uncaught and fell through to this
@@ -8375,6 +8382,7 @@ async function youtubeVideoStatus(req, res) {
   try { data = JSON.parse(text); } catch(_) { data = { raw: text }; }
   if (!r.ok) return res.status(r.status || 502).json({ ok: false, error: 'status_fetch_failed', raw: data });
   const item = data && data.items && data.items[0];
+  if (req._agent && item && !(item.snippet && item.snippet.channelId === conn.channel_id)) return res.status(403).json({ ok: false, error: 'video_not_on_this_channel' });
   return res.status(200).json({
     ok: true,
     videoId,
