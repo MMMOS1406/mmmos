@@ -23,7 +23,7 @@ import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BU
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
 import * as VB from '../lib/vaBrowser.mjs'; // AUTH01 option E preview: one remembered browser for the VA (off unless ceo_auth_config.va_browser_access = 'on')
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
-import { accessFor } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
+import { accessFor, traceRefusals } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
 import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
 import { newStart as _connectNew, isService as _connectService, sameOrigin as _connectSameOrigin } from '../lib/connectStart.mjs'; // account connections start here, CEO only
@@ -21217,7 +21217,7 @@ export default async function handler(req, res) {
   try {
     // Deny by default (lib/actionAccess.mjs): an action without a named caller is refused, and the actions that had no check of their own are checked here. This does not
     // follow the publishing gate's log-only mode. Every existing check below still runs.
-    const _access = accessFor(action);
+    const _access = accessFor(action); traceRefusals(req, res, _access ? action : 'unnamed action');
     if (!_access) return res.status(404).json({ ok: false, error: 'unknown_action' });
     if (_access.check === 'here' && !_access.roles.includes(await _sessionRole(req))) return res.status(401).json({ ok: false, error: _access.alsoGated && _gatedAction ? 'publisher_session_required' : 'session_required', message: 'Sign in to MMMOS again, then retry.' });
     // SRV-STUDIO-V2-017 — publishing sign-in gate (see PUBLISH_GATED_ACTIONS). In-process callers such as
