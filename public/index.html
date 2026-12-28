@@ -4201,9 +4201,9 @@ async function _vaBrowserAsk(){   // VA → System: ask the CEO to remember this
   }catch(e){ say('This browser cannot be remembered. Use the PIN.'); }
 }
 function _vaBrowserAskHtml(){
-  setTimeout(async function(){ try{ const r=await _publishAuthedFetch('/api/ops?action=operator_check_session',{}); const j=await r.json(); const c=document.getElementById('vabrowser-ask'); if(c&&j&&j.remember_browser===true)c.style.display='block'; }catch(e){} },0);   // hidden unless the CEO has turned it on
-  return `<div class="card" id="vabrowser-ask" style="display:none;padding:14px;margin:12px 0"><div style="font-size:12px;font-weight:700;color:var(--text)">Remember this browser</div>
-    <div style="font-size:11px;color:var(--dim);margin:6px 0 10px">Sign in here without the PIN. The CEO must approve it.</div>
+  setTimeout(async function(){ try{ const r=await _publishAuthedFetch('/api/ops?action=operator_check_session',{}); const j=await r.json(); const c=document.getElementById('vabrowser-ask'); if(c&&j&&j.signed_in_as==='VA-MUSIC')c.innerHTML='<div style="font-size:12px;font-weight:700;color:var(--text)">Signed in as the music agent (VA-MUSIC)</div><div style="font-size:11px;color:var(--dim);margin-top:6px">Silk Road Voices and SRV Studio only. No PIN needed in this browser.</div>'; if(c&&j&&(j.remember_browser===true||j.signed_in_as==='VA-MUSIC'))c.style.display='block'; }catch(e){} },0);   // hidden unless the CEO has turned it on
+  return `<div class="card" id="vabrowser-ask" style="display:none;padding:14px;margin:12px 0"><div style="font-size:12px;font-weight:700;color:var(--text)">Remember this browser for the music agent</div>
+    <div style="font-size:11px;color:var(--dim);margin:6px 0 10px">It then signs in here without the PIN, for Silk Road Voices and SRV Studio only. The CEO must approve it.</div>
     <button onclick="_vaBrowserAsk()" style="padding:8px 12px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11px;font-weight:700;cursor:pointer">Ask the CEO</button>
     <div id="vabrowser-msg" style="font-size:11px;color:var(--dim);margin-top:8px"></div></div>`;
 }
@@ -4213,7 +4213,7 @@ async function _vaBrowserAdmin(op,code){   // CEO card
   try{
     const r=await _ceoAuthedFetch('/api/ops?action=va_browser_admin',Object.assign({op},code?{code}:{})); const d=await r.json();
     if(!d.ok){ el.innerHTML=(d.error==='no_matching_request'?'That request has ended. Ask the VA to send a new one.':d.error==='ceo_authorization_required'?'Sign in again as CEO.':'Not available right now.')+'<br>'+btn('Refresh','status'); return; }
-    const b=d.browser; const names={active:'Remembered',removed:'Removed',expired:'Ended',pin_changed:'Ended: the VA PIN was changed'};
+    const b=d.browser; const names={active:'Remembered for the music agent (VA-MUSIC)',removed:'Removed',expired:'Ended',pin_changed:'Ended: the VA PIN was changed'};
     el.innerHTML='<b>'+(d.on?'On':'Off: the VA signs in with the PIN')+'</b>'+(b?'<br>Browser: '+names[b.state]+(b.state==='active'?' · last used '+day(b.last_used_at)+' · ends '+day(b.ends_at)+' at the latest':''):(d.on?'<br>Browser: none':''))
       +(d.waiting?'<br><b>Waiting for approval: code '+d.waiting.code+'</b>. Approve only if the VA browser shows the same code. It replaces any browser remembered now.':'')+'<br>'
       +(d.waiting?btn('Approve '+d.waiting.code,'approve',d.waiting.code):'')+(d.waiting?btn('Decline','decline'):'')+(b&&b.state==='active'?btn('Remove browser','remove'):'')+btn(d.on?'Turn off':'Turn on',d.on?'off':'on')+btn('Refresh','status');
@@ -25156,7 +25156,7 @@ function _publishAuthCardHtml(){
         <button onclick="_publishAuthSetMode('auto')" style="padding:6px 10px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11px;cursor:pointer">Automatic</button>
       </div>
       <div id="pubauth-msg" style="font-size:11px;color:var(--dim);margin-top:8px"></div>
-      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:12px;color:var(--dim)">Remembered VA browser<div id="vabrowser-admin" style="margin-top:4px;line-height:1.6">Checking…</div></div>
+      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:12px;color:var(--dim)">Music agent browser<div id="vabrowser-admin" style="margin-top:4px;line-height:1.6">Checking…</div></div>
     </div>`;
 }
 async function _publishAuthRefresh(){

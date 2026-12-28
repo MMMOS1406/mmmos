@@ -87,7 +87,16 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
     log.push('refused outbound ' + s.slice(0, 80)); return resp(599, { error: 'network disabled in the isolated environment' });
   };
   process.env.SUPABASE_URL = SB; process.env.SUPABASE_SERVICE_KEY = 'iso-service-key'; process.env.ANTHROPIC_API_KEY = ''; process.env.CRON_SECRET = 'iso-cron';
-  const handler = (await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Date.now())).default;
+  const realHandler = (await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Date.now())).default;
+  // MMM_TEST_VA_AS_AGENT=1: every VA sign-in of the running test becomes the music agent's (VA-MUSIC), so an existing music production test also proves the agent can do that work.
+  const handler = process.env.MMM_TEST_VA_AS_AGENT !== '1' ? realHandler : async (req, r) => {
+    if (!req.query || req.query.action !== 'operator_login') return realHandler(req, r);
+    const VB = await import(pathToFileURL(path.join(repo, 'lib/vaBrowser.mjs')).href), json = r.json; let out; r.json = function (o) { out = o; return this; }; await realHandler(req, r); r.json = json; if (!out || !out.ok) return r.json(out);
+    const m = Object.fromEntries((await db.query('select key,value from ceo_auth_config')).rows.map((x) => [x.key, x.value])), at = new Date().toISOString(), old = VB.parseRow(m[VB.GRANT_KEY]);
+    const g = old || { id: 'a'.repeat(24), as: 'VA-MUSIC', hash: 'x', jwk: {}, pv: VB.pinMark(m.operator_pin_hash_production), approved_at: at, last_used_at: at };
+    if (!old) for (const [k, v] of [[VB.SWITCH_KEY, 'on'], [VB.GRANT_KEY, JSON.stringify(g)]]) await db.query('insert into ceo_auth_config(key,value) values($1,$2) on conflict(key) do update set value=excluded.value', [k, v]);
+    return r.json({ ...out, operator_session_token: VB.signPass({ g, now: Date.now(), key: VB.passKey(m.ceo_session_secret_production) }) });
+  };
 
   const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.json': 'application/json', '.svg': 'image/svg+xml' };
   const server = http.createServer(async (req, res) => {

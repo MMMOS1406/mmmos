@@ -109,7 +109,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
 
-  if (!(await requireRole(req, res, ['ceo', 'operator', 'family'], { fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;   // every role's screens read it after sign-in
+  if (!(await requireRole(req, res, ['ceo', 'operator', 'family'], { name: '/api/youtube/status', fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;   // every role's screens read it after sign-in
 
   // Mock mode
   if (!process.env.YOUTUBE_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID === 'PLACEHOLDER') {

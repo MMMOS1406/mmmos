@@ -184,7 +184,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   // CEO or VA, or the server's own queue (derived signature, scope "sync")
-  if (!verifyCronSignature(req.headers, 'sync', SUPABASE_SERVICE_KEY) && !(await requireRole(req, res, ['ceo', 'operator'], { fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;
+  if (!verifyCronSignature(req.headers, 'sync', SUPABASE_SERVICE_KEY) && !(await requireRole(req, res, ['ceo', 'operator'], { name: '/api/youtube/detect', fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;
 
   // Route: /api/packages/sync → cross-platform sync (merged from packages/sync.js)
   if (req.url && req.url.includes('packages')) return handlePackagesSync(res);

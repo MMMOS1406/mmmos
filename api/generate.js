@@ -420,7 +420,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!(await requireRole(req, res, ['ceo', 'operator'], { fetchImpl: fetch, supabaseUrl: process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co', serviceKey: process.env.SUPABASE_SERVICE_KEY }))) return;
+  if (!(await requireRole(req, res, ['ceo', 'operator'], { name: '/api/generate', fetchImpl: fetch, supabaseUrl: process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co', serviceKey: process.env.SUPABASE_SERVICE_KEY }))) return;
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'API key not configured.' });

@@ -21,6 +21,7 @@ import * as _finImp from '../lib/finImport.mjs'; // Finance V2 3A: read-only fin
 import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect as _planDisconnect, safeDbError as _safeDbError } from '../lib/finCrypto.mjs'; // Finance V2 2A: AES-256-GCM credential vault (keys from environment only; DEFAULT OFF — with no keys configured behaviour is unchanged)
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
+import * as VM from '../lib/vaMusic.mjs'; // AUTH01: the music agent's own identity and limits
 import * as VB from '../lib/vaBrowser.mjs'; // AUTH01 option E preview: one remembered browser for the VA (off unless ceo_auth_config.va_browser_access = 'on')
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
 import { accessFor, traceRefusals } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
@@ -413,7 +414,7 @@ async function operatorLogin(req, res) {
 async function operatorCheckSession(req, res) {
   const who = await _publisherFromRequest(req);
   const ok = !!(who && who.role === 'operator'); let ask = false; if (ok) { try { ask = (await _vaBrowserLoad()).on; } catch (_) {} }   // AUTH01 option E: the page shows "Remember this browser" only while the CEO has it on
-  return res.status(200).json(ask ? { ok, remember_browser: true } : { ok });
+  return res.status(200).json({ ok, ...(req._agent && ok ? { signed_in_as: req._agent } : ask ? { remember_browser: true } : {}) });   // a remembered browser is told who it is
 }
 
 // ── AUTH01 option E PREVIEW — one remembered browser for the VA (lib/vaBrowser.mjs) ─────────────────────────
@@ -425,6 +426,23 @@ async function _vaBrowserLoad() {
 async function _vaBrowserPassOk(token, cfg) {   // a 12 h pass from the remembered browser counts only while that browser is still approved
   if (!VB.readPass(token, VB.passKey(cfg.sessionSecret), Date.now())) return false;   // no database read for anything else
   return VB.passStillGood(token, cfg.sessionSecret, (await _vaBrowserLoad()).rows, Date.now());
+}
+// AUTH01: a remembered browser is the music agent, VA-MUSIC (lib/vaMusic.mjs). Returns true when the request was refused here. Requests without such a pass are untouched.
+async function _agentGate(req, res, action) {
+  const who = VB.agentOf(req); if (!who) return false;
+  const no = (code, error) => { console.warn(`[agent] ${VM.ID} refused ${error} ${action}`); res.status(code).json({ ok: false, error }); return true; };
+  if (who === 'mixed') return no(400, 'one_identity_only');
+  req._agent = who; const d = VM.decide(action, { method: req.method, body: req.body, query: req.query }); if (!d.allow) return no(403, d.reason);
+  if (d.packageIds && !(await _agentPackagesOk(d.packageIds, []))) return no(403, 'business_not_allowed');
+  if (d.filter) { const json = res.json; res.json = function (o) { return json.call(this, VM.keepOwn(o)); }; }
+  if (action !== 'db_proxy' && action !== 'operator_check_session') console.log(`[agent] ${who} allowed ${action}`); return false;
+}
+async function _agentPackagesOk(ids, untagged) {
+  try { return VM.packagesOk(await sbGet(`packages?package_id=in.(${ids.join(',')})&select=package_id,engine,task_id`), untagged, await _operatorTaskIds()); } catch (_) { return false; }
+}
+async function _agentDataOk(method, path, bodyStr) {
+  let body = null; try { body = bodyStr ? JSON.parse(bodyStr) : null; } catch (_) { return false; }
+  const d = VM.decideData({ method, path, body }); return d.allow && (!d.packageIds || await _agentPackagesOk(d.packageIds, d.untagged));
 }
 async function vaBrowserSession(req, res) {   // cookie + device key → 12 h VA pass. Every refusal gives the same answer; the page then shows the PIN.
   const no = (why) => { console.warn('[va-browser] refused · ' + why); return res.status(401).json({ ok: false, error: 'browser_not_remembered' }); };
@@ -467,12 +485,12 @@ async function vaBrowserAdmin(req, res) {   // CEO only: status, on, off, approv
     else if (b.op === 'approve') {
       const r = v.request; if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
       if (VB.requestState(r, now) !== 'waiting' || r.pv !== v.pv || typeof b.code !== 'string' || b.code !== VB.codeFor(r.id)) return res.status(409).json({ ok: false, error: 'no_matching_request' });
-      const at = new Date(now).toISOString(); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: r.id, hash: r.hash, jwk: r.jwk, pv: r.pv, approved_at: at, last_used_at: at }));
+      const at = new Date(now).toISOString(); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: r.id, as: VM.ID, hash: r.hash, jwk: r.jwk, pv: r.pv, approved_at: at, last_used_at: at }));
     } else if (b.op === 'decline') await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}');
-    else if (b.op === 'remove') { await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); if (v.grant) await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: v.grant.id, approved_at: v.grant.approved_at, last_used_at: v.grant.last_used_at, removed_at: new Date(now).toISOString() })); }
+    else if (b.op === 'remove') { await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); if (v.grant) await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: v.grant.id, as: v.grant.as, approved_at: v.grant.approved_at, last_used_at: v.grant.last_used_at, removed_at: new Date(now).toISOString() })); }
     else if (b.op !== 'status') return res.status(400).json({ ok: false, error: 'unknown_op' });
     v = await _vaBrowserLoad(); const g = v.grant, rs = VB.requestState(v.request, now);
-    return res.status(200).json({ ok: true, on: v.on, browser: g ? { state: VB.grantState(g, now, v.pv), approved_at: g.approved_at, last_used_at: g.last_used_at, ends_at: new Date(Date.parse(g.approved_at) + VB.MAX_MS).toISOString() } : null, waiting: v.on && rs === 'waiting' ? { code: VB.codeFor(v.request.id), requested_at: v.request.requested_at } : null });
+    return res.status(200).json({ ok: true, on: v.on, browser: g ? { as: g.as || null, state: VB.grantState(g, now, v.pv), approved_at: g.approved_at, last_used_at: g.last_used_at, ends_at: new Date(Date.parse(g.approved_at) + VB.MAX_MS).toISOString() } : null, waiting: v.on && rs === 'waiting' ? { code: VB.codeFor(v.request.id), requested_at: v.request.requested_at } : null });
   } catch (e) { console.error('[va-browser] admin failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
 }
 
@@ -505,6 +523,7 @@ async function dbProxy(req, res) {
   const prefer = b.headers && typeof b.headers.Prefer === 'string' ? b.headers.Prefer : '';
   const role = await _sessionRole(req);
   const d = dataProxyDecide({ role, method, path: b.path, body: bodyStr, bodyBytes: Buffer.byteLength(bodyStr), prefer });
+  if (d.allow && req._agent && !(await _agentDataOk(method, b.path, bodyStr))) { console.warn(`[agent] ${VM.ID} refused business_not_allowed db_proxy`); return res.status(403).json({ ok: false, error: 'business_not_allowed' }); }
   if (!d.allow) { console.warn('[db-proxy] denied ' + (role || 'anonymous') + ' ' + method + ' ' + String(b.path).split('?')[0] + ' · ' + d.reason); return res.status(d.status).json({ ok: false, error: d.reason }); }
   // STAGE 4 — VA role hardening (server-side): the operator never receives, and can never write, the parts of the shared state that are not SRV production.
   let upPath = String(b.path), upBody = bodyStr;
@@ -21219,6 +21238,7 @@ export default async function handler(req, res) {
     // follow the publishing gate's log-only mode. Every existing check below still runs.
     const _access = accessFor(action); traceRefusals(req, res, _access ? action : 'unnamed action');
     if (!_access) return res.status(404).json({ ok: false, error: 'unknown_action' });
+    if (await _agentGate(req, res, action)) return;   // AUTH01: a remembered browser is VA-MUSIC and is held to its own list first; every check below still runs
     if (_access.check === 'here' && !_access.roles.includes(await _sessionRole(req))) return res.status(401).json({ ok: false, error: _access.alsoGated && _gatedAction ? 'publisher_session_required' : 'session_required', message: 'Sign in to MMMOS again, then retry.' });
     // SRV-STUDIO-V2-017 — publishing sign-in gate (see PUBLISH_GATED_ACTIONS). In-process callers such as
     // the SRV Studio V2 pilot call youtubeUploadVideo directly after their own CEO check and never pass here.
