@@ -6,6 +6,8 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+import { requireRole } from '../../lib/roleSession.mjs';
+import { verifyCronSignature } from '../../lib/cronAuth.mjs';
 
 // Performance thresholds
 const PERF_MIN_DAYS = 7;          // must be live this long before classifying
@@ -180,6 +182,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
+
+  // CEO or VA, or the server's own queue (derived signature, scope "sync")
+  if (!verifyCronSignature(req.headers, 'sync', SUPABASE_SERVICE_KEY) && !(await requireRole(req, res, ['ceo', 'operator'], { name: '/api/youtube/detect', fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;
 
   // Route: /api/packages/sync → cross-platform sync (merged from packages/sync.js)
   if (req.url && req.url.includes('packages')) return handlePackagesSync(res);

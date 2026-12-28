@@ -87,17 +87,29 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
     log.push('refused outbound ' + s.slice(0, 80)); return resp(599, { error: 'network disabled in the isolated environment' });
   };
   process.env.SUPABASE_URL = SB; process.env.SUPABASE_SERVICE_KEY = 'iso-service-key'; process.env.ANTHROPIC_API_KEY = ''; process.env.CRON_SECRET = 'iso-cron';
-  const handler = (await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Date.now())).default;
+  const realHandler = (await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Date.now())).default;
+  // MMM_TEST_VA_AS_AGENT=1: every VA sign-in of the running test becomes the music agent's (VA-MUSIC), so an existing music production test also proves the agent can do that work.
+  let realVa = '';
+  const handler = process.env.MMM_TEST_VA_AS_AGENT !== '1' ? realHandler : async (req, r) => {
+    if (!req.query || req.query.action !== 'operator_login') return realHandler(req, r);
+    const VB = await import(pathToFileURL(path.join(repo, 'lib/vaBrowser.mjs')).href), json = r.json; let out; r.json = function (o) { out = o; return this; }; await realHandler(req, r); r.json = json; if (!out || !out.ok) return r.json(out); realVa = out.operator_session_token;
+    const m = Object.fromEntries((await db.query('select key,value from ceo_auth_config')).rows.map((x) => [x.key, x.value])), at = new Date().toISOString(), old = VB.parseRow(m[VB.GRANT_KEY]);
+    const g = old || { id: 'a'.repeat(24), as: 'VA-MUSIC', hash: 'x', jwk: {}, pv: VB.pinMark(m.operator_pin_hash_production), approved_at: at, last_used_at: at };
+    if (!old) for (const [k, v] of [[VB.SWITCH_KEY, 'on'], [VB.GRANT_KEY, JSON.stringify(g)]]) await db.query('insert into ceo_auth_config(key,value) values($1,$2) on conflict(key) do update set value=excluded.value', [k, v]);
+    return r.json({ ...out, operator_session_token: VB.signPass({ g, now: Date.now(), key: VB.passKey(m.ceo_session_secret_production) }) });
+  };
 
   const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.json': 'application/json', '.svg': 'image/svg+xml' };
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x'); const chunks = []; for await (const c of req) chunks.push(c); const raw = Buffer.concat(chunks);
-      if (url.pathname === '/api/ops') {
+      const side = { '/api/generate': 'generate.js', '/api/queue/status': 'queue.js', '/api/queue/add': 'queue.js', '/api/queue/process': 'queue.js', '/api/youtube/detect': 'youtube/detect.js', '/api/packages/sync': 'youtube/detect.js', '/api/youtube/status': 'youtube/status.js', '/api/reports/weekly': 'reports/weekly.js', '/api/tiktok/status': 'tiktok/sync.js', '/api/tiktok/sync': 'tiktok/sync.js', '/api/youtube/auth': 'youtube/callback.js', '/api/youtube/callback': 'youtube/callback.js', '/api/tiktok/auth': 'tiktok/callback.js', '/api/tiktok/callback': 'tiktok/callback.js', '/api/instagram/auth': 'instagram/callback.js', '/api/instagram/callback': 'instagram/callback.js' }[url.pathname];
+      if (url.pathname === '/api/ops' || side) {
         let body = {}; try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch (_) { body = {}; }
         const headers = { ...req.headers, origin: req.headers.origin || 'http://127.0.0.1' };
-        const r = { statusCode: 200, headersSent: false, setHeader(k, v) { res.setHeader(k, v); }, getHeader(k) { return res.getHeader(k); }, removeHeader(k) { res.removeHeader(k); }, status(c) { this.statusCode = c; return this; }, json(o) { res.writeHead(this.statusCode, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); return this; }, send(t) { res.writeHead(this.statusCode); res.end(typeof t === 'object' && !Buffer.isBuffer(t) ? JSON.stringify(t) : t); return this; }, end(t) { res.writeHead(this.statusCode); res.end(t); return this; }, write(t) { res.write(t); } };
-        return await handler({ method: req.method, query: Object.fromEntries(url.searchParams), headers, body, socket: req.socket, url: req.url }, r);
+        const r = { statusCode: 200, headersSent: false, setHeader(k, v) { res.setHeader(k, v); }, getHeader(k) { return res.getHeader(k); }, removeHeader(k) { res.removeHeader(k); }, status(c) { this.statusCode = c; return this; }, json(o) { res.writeHead(this.statusCode, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); return this; }, send(t) { res.writeHead(this.statusCode); res.end(typeof t === 'object' && !Buffer.isBuffer(t) ? JSON.stringify(t) : t); return this; }, end(t) { res.writeHead(this.statusCode); res.end(t); return this; }, write(t) { res.write(t); }, redirect(c, u) { res.writeHead(c, { location: u }); res.end(); return this; } };
+        if (process.env.MMM_TEST_VA_AS_AGENT === '1' && url.pathname === '/api/generate') headers['x-mmm-operator-session'] = realVa;   // paid song writing is refused to the agent: here the VA writes the song and the agent does all the work after it
+        return await (side ? (await import(pathToFileURL(path.join(repo, 'api', side)).href)).default : handler)({ method: req.method, query: Object.fromEntries(url.searchParams), headers, body, socket: req.socket, url: req.url }, r);
       }
       if (url.pathname.startsWith('/__sb/')) {
         if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }

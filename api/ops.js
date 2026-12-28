@@ -21,9 +21,13 @@ import * as _finImp from '../lib/finImport.mjs'; // Finance V2 3A: read-only fin
 import { vaultFromEnv as _finVaultFromEnv, plaidAad as _plaidAad, planDisconnect as _planDisconnect, safeDbError as _safeDbError } from '../lib/finCrypto.mjs'; // Finance V2 2A: AES-256-GCM credential vault (keys from environment only; DEFAULT OFF — with no keys configured behaviour is unchanged)
 import { parseCaptureStore as _yppParseStore, buildYppModel as _yppBuild, YPP_BUSINESSES as _yppBusinesses, YPP_STORE_KEY as _yppStoreKey, YPP_FRESH_DAYS as _yppFreshDays } from '../lib/yppCard.mjs'; // R-C1 B: Revenue/YPP card from OFFICIAL dated Studio Earn captures only (read-only)
 import { decide as dataProxyDecide, STATE_KEY as DP_STATE_KEY } from '../lib/dataProxy.mjs';
+import * as VM from '../lib/vaMusic.mjs'; // AUTH01: the music agent's own identity and limits
+import * as VB from '../lib/vaBrowser.mjs'; // AUTH01 option E preview: one remembered browser for the VA (off unless ceo_auth_config.va_browser_access = 'on')
 import { ACTION_ROLE_POLICY } from '../lib/actionPolicy.mjs'; // STAGE 4 — read actions that answered anonymous callers now require a role session
+import { accessFor, traceRefusals } from '../lib/actionAccess.mjs'; // deny by default: who may call each action
 import { filterSettingsRows as spFilterRows, sanitizeStateSave as spSanitizeSave, projectState as spProject, operatorReadFilter as spReadFilter, operatorTaskIds as spTaskIds } from '../lib/stateProjection.mjs'; // STAGE 4 — VA role hardening: server-side projection of the shared state // CEO-017F stage 1 — least-privilege policy for the authenticated data proxy
 import { runProbeForBusiness as _growthRunProbe, probeSteps as _growthProbeSteps, capabilityMatrix as _growthCapabilities, defaultPeriod as _growthDefaultPeriod, liveAuthorization as _growthLiveAuth, createRunGuard as _growthCreateRunGuard } from '../lib/growthProbe.mjs'; // R-B: read-only YouTube API probe (CEO session only; reads ONE business's own connection; no writes)
+import { newStart as _connectNew, isService as _connectService, sameOrigin as _connectSameOrigin } from '../lib/connectStart.mjs'; // account connections start here, CEO only
 import { collectAuthorization as _gcAuth, collectSteps as _gcSteps, collectForBusiness as _gcCollect, mergeCollection as _gcMerge, noteFailure as _gcNoteFailure, parseDoc as _gcParseDoc, dataKey as _gcKey, COLLECT_SWITCH_KEY as _gcSwitchKey, COLLECT_CONFIRMATION as _gcConfirm, collectPeriod as _gcPeriod, cronSignatureInput as _gcCronInput } from '../lib/growthCollect.mjs'; // Growth system: minimum server-side collection (default DISABLED; read-only Google GETs; one JSON document per business in app_settings)
 import { buildDashboard as _gdBuild } from '../lib/growthDecisions.mjs'; // Growth Decision Center model + recommendations (pure)
 import { buildHomeCard as _hiBuild } from '../lib/homeInsights.mjs'; // CEO homepage business card model (pure)
@@ -188,7 +192,7 @@ async function requireCeoSession(req) {
   const src = (req.method === 'POST' ? req.body : req.query) || {};
   // CEO-017F: the token may also arrive in the X-MMM-CEO-Session header so it never appears in a URL; body/query still accepted for older open tabs.
   const token = src.ceo_session_token || (req.headers && req.headers['x-mmm-ceo-session']);
-  if (!token) return false;
+  if (!token || VB.isAgentBrowser(req)) return false;   // AUTH01: a CEO sign-in never counts in the music agent's browser
   try {
     const cfg = await _ceoLoadAuthConfig();
     return !!_ceoVerifySession(token, cfg.sessionSecret);
@@ -351,7 +355,7 @@ async function _publisherFromRequest(req) {
   try {
     const [cfg, pub] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad()]);
     if (!pub.pinHash) return null;
-    return _operatorVerifySession(token, _operatorSecret(cfg.sessionSecret), pub.pinHash.slice(0, 12)) ? { role: 'operator' } : null;
+    return _operatorVerifySession(token, _operatorSecret(cfg.sessionSecret), pub.pinHash.slice(0, 12)) || await _vaBrowserPassOk(token, cfg) ? { role: 'operator' } : null;
   } catch (e) {
     console.error('[publish-auth] operator verify failed:', e.message);
     return null;
@@ -403,13 +407,89 @@ async function operatorLogin(req, res) {
   }
   if (sec.failCount || sec.lockedUntil) await _ceoAuthConfigUpsert('operator_login_security_production', JSON.stringify({ failCount: 0, lastAttemptAt: new Date(now).toISOString() })).catch(() => {});
   const exp = now + OPERATOR_SESSION_TTL_MS;
-  const token = _ceoSignSession({ sub: 'operator', iat: now, exp, pv: pub.pinHash.slice(0, 12) }, _operatorSecret(cfg.sessionSecret));
+  const token = _ceoSignSession({ sub: 'operator', iat: now, exp, pv: pub.pinHash.slice(0, 12), ...(VB.isAgentBrowser(req) ? { as: VM.ID } : {}) }   /* AUTH01: the VA PIN in the agent's browser gives the agent's limits, not the VA role */, _operatorSecret(cfg.sessionSecret));
   return res.status(200).json({ ok: true, operator_session_token: token, expires_at: new Date(exp).toISOString() });
 }
 
 async function operatorCheckSession(req, res) {
   const who = await _publisherFromRequest(req);
-  return res.status(200).json({ ok: !!(who && who.role === 'operator') });
+  const ok = !!(who && who.role === 'operator'); let ask = false; if (ok) { try { ask = (await _vaBrowserLoad()).on; } catch (_) {} }   // AUTH01 option E: the page shows "Remember this browser" only while the CEO has it on
+  return res.status(200).json({ ok, ...(req._agent && ok ? { signed_in_as: req._agent } : {}), ...(ask ? { remember_browser: true } : {}) });   // a remembered browser is told who it is
+}
+
+// ── AUTH01 option E PREVIEW — one remembered browser for the VA (lib/vaBrowser.mjs) ─────────────────────────
+// Three rows in ceo_auth_config, always read fresh so the switch and a removal work at once: the switch, the approved browser, the request waiting for the CEO.
+async function _vaBrowserLoad() {
+  const m = {}; for (const r of (await sbGet(`ceo_auth_config?key=in.(${VB.SWITCH_KEY},${VB.GRANT_KEY},${VB.REQUEST_KEY},operator_pin_hash_production)&select=key,value`)) || []) m[r.key] = r.value;
+  return { on: m[VB.SWITCH_KEY] === 'on', rows: m, pv: VB.pinMark(m.operator_pin_hash_production), grantRaw: m[VB.GRANT_KEY], grant: VB.parseRow(m[VB.GRANT_KEY]), request: VB.parseRow(m[VB.REQUEST_KEY]) };
+}
+async function _vaBrowserPassOk(token, cfg) {   // a 12 h pass from the remembered browser counts only while that browser is still approved
+  if (!VB.readPass(token, VB.passKey(cfg.sessionSecret), Date.now())) return false;   // no database read for anything else
+  return VB.passStillGood(token, cfg.sessionSecret, (await _vaBrowserLoad()).rows, Date.now());
+}
+// AUTH01: a remembered browser is the music agent, VA-MUSIC (lib/vaMusic.mjs). Returns true when the request was refused here. Requests without such a pass are untouched.
+async function _agentGate(req, res, action) {
+  const who = VB.agentOf(req); if (!who) return false;
+  const no = (code, error) => { console.warn(`[agent] ${VM.ID} refused ${error} ${action}`); res.status(code).json({ ok: false, error, message: VM.SAY[error] }); return true; };
+  if (who === 'mixed') return no(400, 'one_identity_only');
+  req._agent = who; const d = VM.decide(action, { method: req.method, body: req.body, query: req.query }); if (!d.allow) return no(403, d.reason);
+  if (d.packageIds && !(await VM.packagesAllowed(sbGet, d))) return no(403, 'business_not_allowed');
+  if (d.filter) { const json = res.json; res.json = function (o) { return json.call(this, VM.keepOwn(o)); }; }
+  if (action !== 'db_proxy' && action !== 'operator_check_session') console.log(`[agent] ${who} allowed ${action}`); return false;
+}
+async function _agentDataOk(method, path, bodyStr) {
+  let body = null; try { body = bodyStr ? JSON.parse(bodyStr) : null; } catch (_) { return false; }
+  const d = VM.decideData({ method, path, body }); const may = d.allow && (!d.packageIds || await VM.packagesAllowed(sbGet, d));
+  if (may && method !== 'GET' && method !== 'HEAD') console.log(`[agent] ${VM.ID} saved ${d.packageIds ? 'package ' + d.packageIds.join(' ') : 'its task list'}`); return may;   // sent to the database; the answer decides whether it was stored
+}
+async function vaBrowserSession(req, res) {   // cookie + device key → 12 h VA pass. Every refusal gives the same answer; the page then shows the PIN.
+  const no = (why) => { console.warn('[va-browser] refused · ' + why); return res.status(401).json({ ok: false, error: 'browser_not_remembered' }); };
+  try {
+    res.setHeader('Cache-Control', 'no-store'); if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return no('origin');
+    const c = VB.fromCookie(req.headers.cookie); if (!c) return no('no_cookie');
+    const b = req.body || {}, cfg = await _ceoLoadAuthConfig();
+    for (let i = 0; i < 3; i++) {   // again only if another tab renewed at the same moment
+    const v = await _vaBrowserLoad(), now = Date.now(), g = v.grant; if (!v.on) return no('off');
+    if (!g || g.id !== c.id || !VB.secretMatches(c.secret, g.hash)) return no('unknown');
+    const st = VB.grantState(g, now, v.pv); if (st !== 'active') return no(st);
+    if (!VB.proofOk({ at: b.at, sig: b.sig, jwk: g.jwk, now })) return no('device_key');
+    // written only if the row is still exactly what was checked, so a removal at the same moment always wins
+    const next = { ...g, last_used_at: new Date(now).toISOString() };
+    if (!(await sbPatch('ceo_auth_config', `key=eq.${VB.GRANT_KEY}&value=eq.${encodeURIComponent(v.grantRaw)}`, { value: JSON.stringify(next) }))) continue;
+    return res.status(200).json({ ok: true, operator_session_token: VB.signPass({ g, now, key: VB.passKey(cfg.sessionSecret) }), expires_at: new Date(VB.passExpiry(g, now)).toISOString() });
+    }
+    return no('changed');
+  } catch (e) { return no('error ' + e.message); }
+}
+async function vaBrowserRequest(req, res) {   // the VA, signed in with the PIN, asks for this browser to be remembered. Nothing is granted until the CEO approves.
+  try {
+    res.setHeader('Cache-Control', 'no-store'); if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+    const [cfg, pub, v] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(true), _vaBrowserLoad()]);
+    const tok = (req.body || {}).operator_session_token || req.headers['x-mmm-operator-session'];
+    const was = pub.pinHash && _operatorVerifySession(tok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash)); if (!was) return res.status(401).json({ ok: false, error: 'va_pin_session_required' });   // a remembered browser cannot renew its own approval
+    if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
+    const jwk = VB.cleanKey((req.body || {}).device_key); if (!jwk) return res.status(400).json({ ok: false, error: 'device_key_required' });
+    const n = VB.newRequest({ jwk, pv: v.pv, now: Date.now() }); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, JSON.stringify(n.row));
+    res.setHeader('Set-Cookie', VB.cookieHeader(n.row.id, n.secret)); return res.status(200).json({ ok: true, operator_session_token: _ceoSignSession({ ...was, as: VM.ID }, _operatorSecret(cfg.sessionSecret)), code: VB.codeFor(n.row.id), expires_in_minutes: VB.REQUEST_MS / 60000 });   // the cookie's value is never in the answer
+  } catch (e) { console.error('[va-browser] request failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
+}
+async function vaBrowserAdmin(req, res) {   // CEO only: status, on, off, approve, remove
+  if (!(await _requireCeoSessionStrict(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  if (req.method !== 'POST' || !VB.sameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+  const b = req.body || {}, now = Date.now();
+  try {
+    res.setHeader('Cache-Control', 'no-store'); let v = await _vaBrowserLoad();
+    if (b.op === 'on' || b.op === 'off') await _ceoAuthConfigUpsert(VB.SWITCH_KEY, b.op);
+    else if (b.op === 'approve') {
+      const r = v.request; if (!v.on) return res.status(409).json({ ok: false, error: 'remembered_browser_off' });
+      if (VB.requestState(r, now) !== 'waiting' || r.pv !== v.pv || typeof b.code !== 'string' || b.code !== VB.codeFor(r.id)) return res.status(409).json({ ok: false, error: 'no_matching_request' });
+      const at = new Date(now).toISOString(); await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: r.id, as: VM.ID, hash: r.hash, jwk: r.jwk, pv: r.pv, approved_at: at, last_used_at: at }));
+    } else if (b.op === 'decline') await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}');
+    else if (b.op === 'remove') { await _ceoAuthConfigUpsert(VB.REQUEST_KEY, '{}'); if (v.grant) await _ceoAuthConfigUpsert(VB.GRANT_KEY, JSON.stringify({ id: v.grant.id, as: v.grant.as, approved_at: v.grant.approved_at, last_used_at: v.grant.last_used_at, removed_at: new Date(now).toISOString() })); }
+    else if (b.op !== 'status') return res.status(400).json({ ok: false, error: 'unknown_op' });
+    v = await _vaBrowserLoad(); const g = v.grant, rs = VB.requestState(v.request, now);
+    return res.status(200).json({ ok: true, on: v.on, browser: g ? { as: g.as || null, state: VB.grantState(g, now, v.pv), approved_at: g.approved_at, last_used_at: g.last_used_at, ends_at: new Date(Date.parse(g.approved_at) + VB.MAX_MS).toISOString() } : null, waiting: v.on && rs === 'waiting' ? { code: VB.codeFor(v.request.id), requested_at: v.request.requested_at } : null });
+  } catch (e) { console.error('[va-browser] admin failed:', e.message); return res.status(503).json({ ok: false, error: 'unavailable' }); }
 }
 
 // ── CEO-017B — authenticated data proxy: the browser no longer talks to the database with the public key ─────
@@ -421,17 +501,17 @@ async function _sessionRole(req) {
   try {
     const [cfg, pub, fam] = await Promise.all([_ceoLoadAuthConfig(), _publishAuthLoad(), _familyLoad()]);
     const opTok = src.operator_session_token || (req.headers && req.headers['x-mmm-operator-session']), famTok = src.family_session_token || (req.headers && req.headers['x-mmm-family-session']);   // STAGE 4: header form so tokens stay out of URLs
-    if (opTok && pub.pinHash && _operatorVerifySession(opTok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash))) return 'operator';
+    if (opTok && pub.pinHash && (_operatorVerifySession(opTok, _operatorSecret(cfg.sessionSecret), pinFingerprint(pub.pinHash)) || await _vaBrowserPassOk(opTok, cfg))) return 'operator';
     if (famTok && fam.pinHash && _familyVerifySession(famTok, _familySecret(cfg.sessionSecret), pinFingerprint(fam.pinHash))) return 'family';
   } catch (e) { console.error('[db-proxy] session check failed:', e.message); }
   return null;
 }
-let _opTaskCache = { at: 0, ids: null };
-async function _operatorTaskIds() {   // ids of the SRV tasks (from the shared state, server side, ~20 s cache); null = unavailable → packages fall back to tagged-only (fail closed)
-  if (_opTaskCache.ids && Date.now() - _opTaskCache.at < 20000) return _opTaskCache.ids;
+let _opTaskCache = { at: 0, ids: null, clear: null };
+async function _operatorTaskIds(agent) {   // ids of the SRV tasks (from the shared state, server side, ~20 s cache); null = unavailable → packages fall back to tagged-only (fail closed)
+  if (_opTaskCache.ids && Date.now() - _opTaskCache.at < 20000) return agent ? _opTaskCache.clear : _opTaskCache.ids;
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?key=eq.${DP_STATE_KEY}&select=value`, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, Accept: 'application/json' } });
-    const rows = await r.json(); const ids = spTaskIds(JSON.parse(rows[0].value)); _opTaskCache = { at: Date.now(), ids }; return ids;
+    const rows = await r.json(); const state = JSON.parse(rows[0].value), ids = spTaskIds(state), clear = VM.clearTaskIds(state); _opTaskCache = { at: Date.now(), ids, clear }; return agent ? clear : ids;   // the music agent: never a number that another business uses too
   } catch (_) { return null; }
 }
 async function dbProxy(req, res) {
@@ -441,14 +521,19 @@ async function dbProxy(req, res) {
   const prefer = b.headers && typeof b.headers.Prefer === 'string' ? b.headers.Prefer : '';
   const role = await _sessionRole(req);
   const d = dataProxyDecide({ role, method, path: b.path, body: bodyStr, bodyBytes: Buffer.byteLength(bodyStr), prefer });
+  if (d.allow && req._agent && !(await _agentDataOk(method, b.path, bodyStr))) { console.warn(`[agent] ${VM.ID} refused business_not_allowed db_proxy`); return res.status(403).json({ ok: false, error: 'business_not_allowed' }); }
   if (!d.allow) { console.warn('[db-proxy] denied ' + (role || 'anonymous') + ' ' + method + ' ' + String(b.path).split('?')[0] + ' · ' + d.reason); return res.status(d.status).json({ ok: false, error: d.reason }); }
   // STAGE 4 — VA role hardening (server-side): the operator never receives, and can never write, the parts of the shared state that are not SRV production.
   let upPath = String(b.path), upBody = bodyStr;
   if (role === 'operator') {
-    if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) { try { upBody = JSON.stringify(spSanitizeSave(role, JSON.parse(bodyStr || '{}'))); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); } }
+    if (method === 'POST' && /^rpc\/mmm_state_save\b/.test(upPath)) {
+      let save; try { save = spSanitizeSave(role, JSON.parse(bodyStr || '{}')); } catch (_) { return res.status(400).json({ ok: false, error: 'bad_json' }); }
+      if (req._agent) { const a = await VM.stateSave(sbGet, save); if (a.error) { console.warn(`[agent] ${VM.ID} refused ${a.error} db_proxy`); return res.status(403).json({ ok: false, error: a.error }); } save = a.body; }
+      upBody = JSON.stringify(save);
+    }
     if (method === 'GET' || method === 'HEAD') {   // other businesses' rows are never returned to the VA: a business filter is ANDed onto every read of a business table
       const tm = /^([a-z_]+)(\?|$)/.exec(upPath);
-      if (tm) { const f = spReadFilter(tm[1], { taskIds: tm[1] === 'packages' ? await _operatorTaskIds() : undefined }); if (f) upPath += (upPath.includes('?') ? '&' : '?') + f; }
+      if (tm) { const f = spReadFilter(tm[1], { taskIds: tm[1] === 'packages' ? await _operatorTaskIds(req._agent) : undefined }); if (f) upPath += (upPath.includes('?') ? '&' : '?') + f; }
     }
   }
   const headers = { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
@@ -8197,6 +8282,7 @@ async function setYtThumbnail(req, res) {
     const conn = connTitle ? await _getYoutubeConnectionByTitle(connTitle, { exact: true }) : null;
     if (!conn) return res.status(401).json({ ok: false, error: 'no_yt_connection' });
     const { accessToken } = await _refreshYoutubeToken(conn.refresh_token);
+    if (req._agent && !(await _agentVideoOnChannel(videoId, accessToken, conn.channel_id))) return res.status(403).json({ ok: false, error: 'video_not_on_this_channel' });
     const imgRes = await _publishFetchSource(thumbUrl, {}, false, 'image');
     if (!imgRes.ok) return res.status(500).json({ ok: false, error: 'thumb_fetch_failed' });
     const imgType = (imgRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -8215,6 +8301,19 @@ async function setYtThumbnail(req, res) {
   } catch(e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
+}
+
+// AUTH01: the music agent may change only a video that YouTube says is on that business's own channel. Unknown = refused.
+async function _agentVideoOnChannel(videoId, accessToken, channelId) {
+  if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(videoId) || !channelId) return false;
+  try { const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' + videoId, { headers: { Authorization: 'Bearer ' + accessToken } }); if (!r.ok) return false; const it = ((await r.json()).items || [])[0]; return !!it && it.id === videoId && it.snippet.channelId === channelId; } catch (_) { return false; }
+}
+async function connectStart(req, res) {
+  if (!(await _requireCeoSessionStrict(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
+  if (req.method !== 'POST' || !_connectSameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+  const b = req.body || {}; if (!_connectService(b.service)) return res.status(400).json({ ok: false, error: 'unknown_service' });
+  const s = _connectNew({ service: b.service, query: b.query, secret: (await _ceoLoadAuthConfig()).sessionSecret, now: Date.now() });
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('Set-Cookie', s.setCookie); return res.status(200).json({ ok: true, url: s.url });
 }
 
 // v13.54.1 — diagnostic: returns the currently-stored YouTube scope per channel.
@@ -8260,7 +8359,7 @@ async function youtubeVideoStatus(req, res) {
   const channelTitle = (req.query && (req.query.channel_title || req.query.channel_handle)) || (req.body && (req.body.channel_title || req.body.channel_handle));
   if (!videoId) return res.status(400).json({ ok: false, error: 'missing_video_id' });
   if (!channelTitle) return res.status(400).json({ ok: false, error: 'missing_channel_title' });
-  const conn = await _getYoutubeConnectionByTitle(channelTitle);
+  const conn = await _getYoutubeConnectionByTitle(channelTitle, { exact: !!req._agent });
   if (!conn || !conn.refresh_token) return res.status(404).json({ ok: false, error: 'no_connection' });
   // OAuth reliability patch (2026-10-17) — this call previously had no try/catch, so a
   // dead refresh token (e.g. invalid_grant) threw uncaught and fell through to this
@@ -8283,6 +8382,7 @@ async function youtubeVideoStatus(req, res) {
   try { data = JSON.parse(text); } catch(_) { data = { raw: text }; }
   if (!r.ok) return res.status(r.status || 502).json({ ok: false, error: 'status_fetch_failed', raw: data });
   const item = data && data.items && data.items[0];
+  if (req._agent && item && !(item.snippet && item.snippet.channelId === conn.channel_id)) return res.status(403).json({ ok: false, error: 'video_not_on_this_channel' });
   return res.status(200).json({
     ok: true,
     videoId,
@@ -21143,6 +21243,12 @@ export default async function handler(req, res) {
   const action = req.query?.action;
 
   try {
+    // Deny by default (lib/actionAccess.mjs): an action without a named caller is refused, and the actions that had no check of their own are checked here. This does not
+    // follow the publishing gate's log-only mode. Every existing check below still runs.
+    const _access = accessFor(action); traceRefusals(req, res, _access ? action : 'unnamed action');
+    if (!_access) return res.status(404).json({ ok: false, error: 'unknown_action' });
+    if (await _agentGate(req, res, action)) return;   // AUTH01: a remembered browser is VA-MUSIC and is held to its own list first; every check below still runs
+    if (_access.check === 'here' && !_access.roles.includes(await _sessionRole(req))) return res.status(401).json({ ok: false, error: _access.alsoGated && _gatedAction ? 'publisher_session_required' : 'session_required', message: 'Sign in to MMMOS again, then retry.' });
     // SRV-STUDIO-V2-017 — publishing sign-in gate (see PUBLISH_GATED_ACTIONS). In-process callers such as
     // the SRV Studio V2 pilot call youtubeUploadVideo directly after their own CEO check and never pass here.
     if (!_gatedAction && SESSION_GATED_ACTIONS.has(action)) {
@@ -21347,6 +21453,7 @@ export default async function handler(req, res) {
     if (action === 'set_yt_thumbnail')           return await setYtThumbnail(req, res); // v13.69.8
     if (action === 'youtube_video_status')       return await youtubeVideoStatus(req, res);
     if (action === 'youtube_check_scope')        return await youtubeCheckScope(req, res); // v13.54.1
+    if (action === 'connect_start')                  return await connectStart(req, res);               // CEO only: start connecting a YouTube, TikTok or Instagram account
     if (action === 'youtube_analytics_pull')     return await youtubeAnalyticsPull(req, res); // v13.57.9
     if (action === 'youtube_snapshot_now')       return await youtubeSnapshotNow(req, res); // v13.58.0
     if (action === 'analytics_foundation')       return await analyticsFoundationReport(req, res); // v13.58.0
@@ -21493,6 +21600,9 @@ export default async function handler(req, res) {
     if (action === 'family_check_session')           return await familyCheckSession(req, res);         // CEO-017A
     if (action === 'auth_set_family_pin')            return await authSetFamilyPin(req, res);           // CEO-017A (CEO session required)
     if (action === 'operator_check_session')         return await operatorCheckSession(req, res);       // SRV-STUDIO-V2-017
+    if (action === 'va_browser_session')             return await vaBrowserSession(req, res);           // AUTH01 option E (cookie + device key; off by default)
+    if (action === 'va_browser_request')             return await vaBrowserRequest(req, res);           // AUTH01 option E (VA signed in with the PIN)
+    if (action === 'va_browser_admin')               return await vaBrowserAdmin(req, res);             // AUTH01 option E (CEO)
     if (action === 'publish_auth_status')            return await publishAuthStatus(req, res);          // SRV-STUDIO-V2-017 (CEO)
     if (action === 'publish_auth_set_operator_pin')  return await publishAuthSetOperatorPin(req, res);  // SRV-STUDIO-V2-017 (CEO)
     if (action === 'publish_auth_set_mode')          return await publishAuthSetMode(req, res);         // SRV-STUDIO-V2-017 (CEO)

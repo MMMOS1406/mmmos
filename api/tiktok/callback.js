@@ -4,6 +4,8 @@
 //
 // Both vercel.json rewrites point here so we stay within the 12-function Hobby limit.
 
+import { beginConnect, finishConnect } from '../../lib/connectStart.mjs'; // only an account connection started by the signed-in CEO in this browser goes on
+
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -44,7 +46,7 @@ async function sbUpsert(table, data, onConflict) {
 }
 
 // ── Auth initiation ──────────────────────────────────────────────────────────
-function handleAuthInit(req, res) {
+function handleAuthInit(req, res, addNumber) {
   const clientKey  = process.env.TIKTOK_CLIENT_KEY;
   const redirectUri = process.env.TIKTOK_REDIRECT_URI ||
     `https://${req.headers.host}/api/tiktok/callback`;
@@ -94,7 +96,7 @@ function handleAuthInit(req, res) {
     redirect_uri:  redirectUri,
     response_type: 'code',
     scope:         SCOPES,
-    state:         stateParts.join(':'),
+    state:         addNumber(stateParts.join(':')),
   });
 
   console.log('[v16.8.0] TikTok OAuth redirect initiated — engine:', stateEngine, '| target_open_id:', targetOpenId || '(none — new/any account)');
@@ -220,8 +222,8 @@ async function syncPlatformConnectionHealthy(engineLabel, platform, opts) {
 }
 
 // ── Callback handler ─────────────────────────────────────────────────────────
-async function handleCallback(req, res) {
-  const { code, state, error } = req.query;
+async function handleCallback(req, res, state) {
+  const { code, error } = req.query;
   const appUrl     = process.env.APP_URL || `https://${req.headers.host}`;
   const redirectUri = process.env.TIKTOK_REDIRECT_URI || `${appUrl}/api/tiktok/callback`;
 
@@ -428,8 +430,9 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
 
   // Auth initiation: no code param → redirect to TikTok
-  if (!req.query.code && !req.query.error) return handleAuthInit(req, res);
+  if (!req.query.code && !req.query.error) { const addNumber = await beginConnect(req, res, 'tiktok'); return addNumber ? handleAuthInit(req, res, addNumber) : undefined; }
 
   // Callback: code (or error) param present → finish OAuth flow
-  return handleCallback(req, res);
+  const state = await finishConnect(req, res, 'tiktok', 'tt_error'); if (state === null) return;
+  return handleCallback(req, res, state);
 }

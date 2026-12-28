@@ -5,6 +5,8 @@
 // Uses Instagram Login (not deprecated Basic Display API).
 // Requires app type: Business. Scopes: instagram_business_basic
 
+import { beginConnect, finishConnect } from '../../lib/connectStart.mjs'; // only an account connection started by the signed-in CEO in this browser goes on
+
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -42,7 +44,7 @@ async function sbUpsert(table, data, onConflict) {
 }
 
 // ── Auth initiation ──────────────────────────────────────────────────────────
-function handleAuthInit(req, res) {
+function handleAuthInit(req, res, addNumber) {
   const appId      = process.env.INSTAGRAM_APP_ID;
   const redirectUri = process.env.INSTAGRAM_REDIRECT_URI ||
     `https://${req.headers.host}/api/instagram/callback`;
@@ -73,7 +75,7 @@ function handleAuthInit(req, res) {
     redirect_uri:  redirectUri,
     scope:         IG_SCOPES,
     response_type: 'code',
-    state:         `mmm_instagram_auth:${stateEngine}`,
+    state:         addNumber(`mmm_instagram_auth:${stateEngine}`),
   });
 
   console.log('[v12.3] Instagram OAuth redirect initiated');
@@ -187,8 +189,8 @@ async function syncPlatformConnectionHealthy(engineLabel, platform, opts) {
 }
 
 // ── Callback handler ─────────────────────────────────────────────────────────
-async function handleCallback(req, res) {
-  const { code, state, error } = req.query;
+async function handleCallback(req, res, state) {
+  const { code, error } = req.query;
   const appUrl      = process.env.APP_URL || `https://${req.headers.host}`;
   const redirectUri = process.env.INSTAGRAM_REDIRECT_URI || `${appUrl}/api/instagram/callback`;
 
@@ -323,8 +325,9 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
 
   // Auth initiation: no code param → redirect to Instagram
-  if (!req.query.code && !req.query.error) return handleAuthInit(req, res);
+  if (!req.query.code && !req.query.error) { const addNumber = await beginConnect(req, res, 'instagram'); return addNumber ? handleAuthInit(req, res, addNumber) : undefined; }
 
   // Callback: code (or error) param present → finish OAuth flow
-  return handleCallback(req, res);
+  const state = await finishConnect(req, res, 'instagram', 'ig_error'); if (state === null) return;
+  return handleCallback(req, res, state);
 }

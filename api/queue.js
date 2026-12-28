@@ -6,6 +6,8 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+import { requireRole } from '../lib/roleSession.mjs';
+import { cronSignature } from '../lib/cronAuth.mjs';
 const APP_URL = process.env.APP_URL || 'https://mmm-static.vercel.app';
 
 // Rate limits per provider — window: perMin=60s, perHour=3600s, perDay=86400s
@@ -115,7 +117,7 @@ async function executeJob(job) {
       break;
     }
     case 'youtube:detect': {
-      const r = await fetch(`${APP_URL}/api/youtube/detect`);
+      const r = await fetch(`${APP_URL}/api/youtube/detect`, { headers: { 'x-mmm-cron': cronSignature('sync', SUPABASE_SERVICE_KEY) } });
       if (!r.ok) throw new Error(`YouTube detect HTTP ${r.status}`);
       break;
     }
@@ -130,7 +132,7 @@ async function executeJob(job) {
       break;
     }
     case 'packages:cross_platform_sync': {
-      const r = await fetch(`${APP_URL}/api/packages/sync`);
+      const r = await fetch(`${APP_URL}/api/packages/sync`, { headers: { 'x-mmm-cron': cronSignature('sync', SUPABASE_SERVICE_KEY) } });
       if (!r.ok) throw new Error(`Cross-platform sync HTTP ${r.status}`);
       break;
     }
@@ -293,6 +295,8 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
+
+  if (!(await requireRole(req, res, ['ceo'], { fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;   // only the Admin's System screen uses the queue
 
   const url = req.url || '';
   if (url.includes('/process')) return handleProcess(req, res);

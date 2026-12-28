@@ -149,7 +149,7 @@ try {
     seed(); const s2 = await call(M.cur, { headers: { 'x-mmm-ceo-session': signCeo() }, body }); const s3 = await call(M.cur, { body: { ...body, ceo_session_token: signCeo() } }); check(`${label}: a CEO session (header or body) is accepted`, s2.code === 200 && s3.code === 200);
     seed(); const s4 = await call(M.cur, { method: 'OPTIONS' }); const s5 = await call(M.cur, { method: 'PUT', body }); check(`${label}: OPTIONS 200 and PUT 405 unchanged`, s4.code === 200 && s5.code === 405);
     seed(); const s6 = await call(base, { body }); check(`BEFORE: ${label} accepted an anonymous caller`, s6.code === 200); }
-  { seed(); const r = await call(tts.cur, { method: 'GET', query: {} }); check('api/tiktok/sync GET (status read) is unchanged: not refused for lack of a session', r.code !== 401, `${r.code}`); }
+  { seed(); const r = await call(tts.cur, { method: 'GET', query: {} }); check('api/tiktok/sync GET (status read) now needs a signed-in role', r.code === 401, `${r.code}`); const r2 = await call(tts.cur, { method: 'GET', query: {}, headers: { 'x-mmm-ceo-session': signCeo() } }); check('api/tiktok/sync GET: a signed-in CEO still reads it', r2.code !== 401, `${r2.code}`); }
 
   /* ───────── token-acceptance equivalence: ops strict gate vs lib/ceoSession ───────── */
   { const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const sign = (p, sec = SECRET) => `${p}.${createHmac('sha256', sec).update(p).digest('base64url')}`; const now = Date.now(); const v = signCeo();

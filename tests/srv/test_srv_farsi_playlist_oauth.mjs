@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srvfapl-'));
 // baseline = the callback on main before this change (c3bcb98, which already has the SRV Studio 031 permission)
 const oldSrc = execFileSync('git', ['-C', repo, 'show', 'c3bcb98:api/youtube/callback.js'], { encoding: 'utf8' }).replace("from '../../lib/srvStudioV2OAuth.mjs'", 'from ' + JSON.stringify(pathToFileURL(path.join(repo, 'lib/srvStudioV2OAuth.mjs')).href));
 fs.writeFileSync(path.join(tmp, 'callback.pre031.mjs'), oldSrc);
-const NEW = (await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default;
+const NEW = (await import(pathToFileURL(path.join(repo, 'tests/connect/asCeo.mjs')).href)).asCeo((await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default, 'youtube');   // every call is a CEO-started one; refusals without it: tests/connect
 const OLD = (await import(pathToFileURL(path.join(tmp, 'callback.pre031.mjs')).href)).default;
 const F = await import(pathToFileURL(path.join(repo, 'lib/srvFarsiOAuth.mjs')).href);
 

@@ -23,6 +23,8 @@ const YT_SCOPES = [
 import { srvStudioPlaylistRequested, srvStudioScopes, srvStudioState, parseSrvStudioState, srvStudioTokenAllowed } from '../../lib/srvStudioV2OAuth.mjs';
 import { srvFarsiPlaylistRequested, srvFarsiScopes, srvFarsiState, parseSrvFarsiState, srvFarsiTokenAllowed } from '../../lib/srvFarsiOAuth.mjs'; // SRV Farsi playlist permission (Silk Road Voices only)
 
+import { beginConnect, finishConnect } from '../../lib/connectStart.mjs'; // only an account connection started by the signed-in CEO in this browser goes on
+
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -174,7 +176,7 @@ async function fetchAllChannels(accessToken) {
 }
 
 // ── Auth initiation ─────────────────────────────────────────────────────────
-function handleYTAuthInit(req, res) {
+function handleYTAuthInit(req, res, addNumber) {
   const clientId = process.env.YOUTUBE_CLIENT_ID;
   const redirectUri = process.env.YOUTUBE_REDIRECT_URI ||
     `https://${req.headers.host}/api/youtube/callback`;
@@ -221,7 +223,7 @@ function handleYTAuthInit(req, res) {
     access_type: 'offline',
     prompt: 'consent select_account',
     include_granted_scopes: 'false',
-    state: state,
+    state: addNumber(state),
   });
 
   console.log('[v13.56.0] YouTube OAuth redirect initiated · channel_target:', channelTarget || '(legacy/all)');
@@ -234,9 +236,10 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
 
   // Auth initiation: no code/error → redirect to Google
-  if (!req.query.code && !req.query.error) return handleYTAuthInit(req, res);
+  if (!req.query.code && !req.query.error) { const addNumber = await beginConnect(req, res, 'youtube'); return addNumber ? handleYTAuthInit(req, res, addNumber) : undefined; }
 
-  const { code, state, error } = req.query;
+  const state = await finishConnect(req, res, 'youtube', 'yt_error'); if (state === null) return;
+  const { code, error } = req.query;
   const appUrl = process.env.APP_URL || `https://${req.headers.host}`;
   const redirectUri = process.env.YOUTUBE_REDIRECT_URI || `${appUrl}/api/youtube/callback`;
 

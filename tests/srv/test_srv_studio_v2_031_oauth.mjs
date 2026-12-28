@@ -14,7 +14,7 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; out.push((c ? 'PASS ' : 'F
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srv031-'));
 const oldSrc = execFileSync('git', ['-C', repo, 'show', 'e154a20:api/youtube/callback.js'], { encoding: 'utf8' });
 fs.writeFileSync(path.join(tmp, 'callback.pre031.mjs'), oldSrc);
-const NEW = (await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default;
+const NEW = (await import(pathToFileURL(path.join(repo, 'tests/connect/asCeo.mjs')).href)).asCeo((await import(pathToFileURL(path.join(repo, 'api/youtube/callback.js')).href)).default, 'youtube');   // every call is a CEO-started one; refusals without it: tests/connect
 const OLD = (await import(pathToFileURL(path.join(tmp, 'callback.pre031.mjs')).href)).default;
 const L = await import(pathToFileURL(path.join(repo, 'lib/srvStudioV2OAuth.mjs')).href);
 
@@ -106,7 +106,9 @@ const GRANT_SRV = BASE + ' https://www.googleapis.com/auth/youtube.force-ssl';
   ok('youtube.force-ssl appears only in the SRV Studio module, never in the shared scope list', !/force-ssl/.test(after) && /force-ssl/.test(fs.readFileSync(path.join(repo, 'lib/srvStudioV2OAuth.mjs'), 'utf8')));
   const added = after.split('\n').filter((l) => !before.split('\n').includes(l));
   // + the SRV Farsi (Silk Road Voices) playlist permission lines, CEO-approved 2026-10-24 (all mention srvFarsi)
-  ok('every added line in the shared callback is part of the SRV Studio or SRV Farsi playlist change (≤ 40 lines)', added.length <= 40 && added.every((l) => /srv|SRV|^\s*$|^\s*[:?]|^\s*\}|state =|scope:|channelTarget = srvState|import \{|\/\/ SRV-STUDIO-V2-031|\/\/ to SRV Studio itself|console\.error\('\[srv2-031\]/i.test(l)), added);
+  // + the CEO-started connection check (order M03-20261227-AUTH01): exactly these six lines
+  const CONNECT = ["import { beginConnect, finishConnect } from '../../lib/connectStart.mjs';", 'function handleYTAuthInit(req, res, addNumber) {', 'state: addNumber(state),', "if (!req.query.code && !req.query.error) { const addNumber = await beginConnect(req, res, 'youtube');", "const state = await finishConnect(req, res, 'youtube', 'yt_error'); if (state === null) return;", 'const { code, error } = req.query;'];
+  ok('every added line in the shared callback is part of the SRV Studio or SRV Farsi playlist change or the connection check (≤ 40 lines)', added.length <= 40 && added.every((l) => CONNECT.some((c) => l.trim().startsWith(c)) || /srv|SRV|^\s*$|^\s*[:?]|^\s*\}|state =|scope:|channelTarget = srvState|import \{|\/\/ SRV-STUDIO-V2-031|\/\/ to SRV Studio itself|console\.error\('\[srv2-031\]/i.test(l)), added);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

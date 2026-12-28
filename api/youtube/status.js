@@ -4,6 +4,7 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://tldcwvtwjypmwynsklsd.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+import { requireRole } from '../../lib/roleSession.mjs';
 
 async function sbGet(path) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -107,6 +108,8 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
+
+  if (!(await requireRole(req, res, ['ceo', 'operator', 'family'], { name: '/api/youtube/status', fetchImpl: fetch, supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY }))) return;   // every role's screens read it after sign-in
 
   // Mock mode
   if (!process.env.YOUTUBE_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID === 'PLACEHOLDER') {
