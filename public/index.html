@@ -18447,7 +18447,7 @@ async function _srvFarsiGenerateWithGuard(taskId,statusCb){
     data=await res.json().catch(function(){return {};});
     if(data&&data.success&&data.package)break;
     if(data&&data.code==='srv_farsi_checks_failed'){feedback=data.failed||[];data=null;continue;}
-    throw new Error((data&&(data.error||data.message))||('HTTP '+res.status));
+    throw new Error((data&&((data.error==='paid_ai_not_approved'&&data.message)||data.error||data.message))||('HTTP '+res.status));
   }
   if(!data)throw new Error('The song did not pass the checks after 3 attempts, so nothing was saved: '+feedback.join(' '));
   const previous=_srvFarsiPkgForTask(task);

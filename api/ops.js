@@ -8265,11 +8265,6 @@ async function youtubeUploadVideo(req, res) {
   }
 }
 
-// AUTH01: the music agent may change only a video that YouTube says is on that business's own channel. Unknown = refused.
-async function _agentVideoOnChannel(videoId, accessToken, channelId) {
-  if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(videoId) || !channelId) return false;
-  try { const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' + videoId, { headers: { Authorization: 'Bearer ' + accessToken } }); if (!r.ok) return false; const it = ((await r.json()).items || [])[0]; return !!it && it.id === videoId && it.snippet.channelId === channelId; } catch (_) { return false; }
-}
 // v13.69.8 — Set custom thumbnail on a YouTube video after upload
 async function setYtThumbnail(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'post_only' });
@@ -8308,6 +8303,11 @@ async function setYtThumbnail(req, res) {
   }
 }
 
+// AUTH01: the music agent may change only a video that YouTube says is on that business's own channel. Unknown = refused.
+async function _agentVideoOnChannel(videoId, accessToken, channelId) {
+  if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(videoId) || !channelId) return false;
+  try { const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' + videoId, { headers: { Authorization: 'Bearer ' + accessToken } }); if (!r.ok) return false; const it = ((await r.json()).items || [])[0]; return !!it && it.id === videoId && it.snippet.channelId === channelId; } catch (_) { return false; }
+}
 async function connectStart(req, res) {
   if (!(await _requireCeoSessionStrict(req))) return res.status(401).json({ ok: false, error: 'ceo_authorization_required' });
   if (req.method !== 'POST' || !_connectSameOrigin(req.headers)) return res.status(403).json({ ok: false, error: 'origin_not_allowed' });

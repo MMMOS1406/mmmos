@@ -89,9 +89,10 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
   process.env.SUPABASE_URL = SB; process.env.SUPABASE_SERVICE_KEY = 'iso-service-key'; process.env.ANTHROPIC_API_KEY = ''; process.env.CRON_SECRET = 'iso-cron';
   const realHandler = (await import(pathToFileURL(path.join(repo, 'api', 'ops.js')).href + '?t=' + Date.now())).default;
   // MMM_TEST_VA_AS_AGENT=1: every VA sign-in of the running test becomes the music agent's (VA-MUSIC), so an existing music production test also proves the agent can do that work.
+  let realVa = '';
   const handler = process.env.MMM_TEST_VA_AS_AGENT !== '1' ? realHandler : async (req, r) => {
     if (!req.query || req.query.action !== 'operator_login') return realHandler(req, r);
-    const VB = await import(pathToFileURL(path.join(repo, 'lib/vaBrowser.mjs')).href), json = r.json; let out; r.json = function (o) { out = o; return this; }; await realHandler(req, r); r.json = json; if (!out || !out.ok) return r.json(out);
+    const VB = await import(pathToFileURL(path.join(repo, 'lib/vaBrowser.mjs')).href), json = r.json; let out; r.json = function (o) { out = o; return this; }; await realHandler(req, r); r.json = json; if (!out || !out.ok) return r.json(out); realVa = out.operator_session_token;
     const m = Object.fromEntries((await db.query('select key,value from ceo_auth_config')).rows.map((x) => [x.key, x.value])), at = new Date().toISOString(), old = VB.parseRow(m[VB.GRANT_KEY]);
     const g = old || { id: 'a'.repeat(24), as: 'VA-MUSIC', hash: 'x', jwk: {}, pv: VB.pinMark(m.operator_pin_hash_production), approved_at: at, last_used_at: at };
     if (!old) for (const [k, v] of [[VB.SWITCH_KEY, 'on'], [VB.GRANT_KEY, JSON.stringify(g)]]) await db.query('insert into ceo_auth_config(key,value) values($1,$2) on conflict(key) do update set value=excluded.value', [k, v]);
@@ -107,6 +108,7 @@ export async function startEnv({ port = 0, publicDir = path.join(repo, 'public')
         let body = {}; try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch (_) { body = {}; }
         const headers = { ...req.headers, origin: req.headers.origin || 'http://127.0.0.1' };
         const r = { statusCode: 200, headersSent: false, setHeader(k, v) { res.setHeader(k, v); }, getHeader(k) { return res.getHeader(k); }, removeHeader(k) { res.removeHeader(k); }, status(c) { this.statusCode = c; return this; }, json(o) { res.writeHead(this.statusCode, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); return this; }, send(t) { res.writeHead(this.statusCode); res.end(typeof t === 'object' && !Buffer.isBuffer(t) ? JSON.stringify(t) : t); return this; }, end(t) { res.writeHead(this.statusCode); res.end(t); return this; }, write(t) { res.write(t); }, redirect(c, u) { res.writeHead(c, { location: u }); res.end(); return this; } };
+        if (process.env.MMM_TEST_VA_AS_AGENT === '1' && url.pathname === '/api/generate') headers['x-mmm-operator-session'] = realVa;   // paid song writing is refused to the agent: here the VA writes the song and the agent does all the work after it
         return await (side ? (await import(pathToFileURL(path.join(repo, 'api', side)).href)).default : handler)({ method: req.method, query: Object.fromEntries(url.searchParams), headers, body, socket: req.socket, url: req.url }, r);
       }
       if (url.pathname.startsWith('/__sb/')) {
