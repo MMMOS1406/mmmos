@@ -8,7 +8,7 @@ const LONG_ONLY = JSON.stringify({ enabled: true, format: 'long', dailyCap: 5, c
 const BOTH = JSON.stringify({ enabled: true, format: 'long', formats: ['long', 'short'], dailyCap: 5, channelId: 'UC0nzWQX6AaUqlF5FozNpWPg', order: 'SRV-STUDIO-V2-028' });             // the previous value
 const log = console.log; console.log = (...a) => { if (typeof a[0] === 'string' && /^(PASS|FAIL|\d+ passed)/.test(a[0])) log(...a); }; console.warn = () => {}; console.error = () => {};
 resetWorld(); const gen = (await loadPair('generate.js', '7d3f81a')).cur.default, ops = (await loadPair('ops.js', '7d3f81a')).cur.default;
-const G = async (body) => { world.anthropic = []; world.writes = []; const r = mkRes(); await gen({ method: 'POST', headers: {}, body }, r); return { r, n: world.anthropic.length, w: world.writes.length }; };
+const G = async (body) => { world.anthropic = []; world.writes = []; const r = mkRes(); await gen({ method: 'POST', headers: { 'x-mmm-ceo-session': signCeo() }, body }, r); return { r, n: world.anthropic.length, w: world.writes.length }; };
 const O = async (body) => { world.anthropic = []; world.writes = []; const r = mkRes(); await ops({ method: 'POST', headers: { 'x-mmm-ceo-session': signCeo(), origin: 'https://mmm-static.vercel.app' }, query: { action: 'generate_package' }, body }, r); return { r, n: world.anthropic.length, w: world.writes.length }; };
 const set = (v) => { if (v === undefined) delete world.flags.srv_studio_v2_production; else world.flags.srv_studio_v2_production = v; };
 const SH = { engine: 'SRV English', mood: 'Female — Emotional', platform: 'YouTube', contentType: 'Short', contentFormat: 'short', taskName: 't', recentPackages: [] }, LG = { ...SH, contentType: 'Long', contentFormat: 'long' };
