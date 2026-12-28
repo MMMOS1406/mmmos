@@ -4183,10 +4183,10 @@ async function _vaBrowserTrySignIn(){   // called when "VA" is chosen on the sig
   const want=selectedUser; const j=await _vaBrowserSession(); if(!j||currentUser||selectedUser!==want||document.getElementById('pinBox').style.display==='none')return;
   _operatorSetSessionToken(j.operator_session_token,j.expires_at,true); document.getElementById('pinInput').value=''; await _activateUser(want);
 }
-let _vaRenewing=false;
+let _vaRenewing=false, _vaAsked=false;
 async function _vaBrowserRenew(){   // keeps a remembered VA signed in: renews in the last hour of the 12 h pass, or when the Mac wakes up after it ended
   if(_vaRenewing||!currentUser||currentUser.id!=='va')return; let o=null; try{o=JSON.parse(sessionStorage.getItem('mmm_operator_session')||'null');}catch(e){}
-  if(!o||!o.remembered||Date.parse(o.expires_at)-Date.now()>3600000)return;
+  if(!o||(o.remembered?Date.parse(o.expires_at)-Date.now()>3600000:!_vaAsked))return;   // after asking, the PIN sign-in is swapped for the music agent's own as soon as the CEO approves
   _vaRenewing=true; try{ const j=await _vaBrowserSession(); if(j&&currentUser&&currentUser.id==='va')_operatorSetSessionToken(j.operator_session_token,j.expires_at,true); }finally{_vaRenewing=false;}
 }
 setInterval(_vaBrowserRenew,5*60000); document.addEventListener('visibilitychange',function(){if(!document.hidden)_vaBrowserRenew();}); window.addEventListener('focus',_vaBrowserRenew);
@@ -4196,7 +4196,7 @@ async function _vaBrowserAsk(){   // VA → System: ask the CEO to remember this
     const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']); const pub=await crypto.subtle.exportKey('jwk',kp.publicKey);
     const r=await _publishAuthedFetch('/api/ops?action=va_browser_request',{device_key:{kty:pub.kty,crv:pub.crv,x:pub.x,y:pub.y}}); const j=await r.json();
     if(!j.ok){ say(j.error==='remembered_browser_off'?'The CEO has not turned this on.':j.error==='va_pin_session_required'?'Sign out and sign in with the PIN first, then ask again.':'Not sent. Try again.'); return; }
-    await _vaKeyStore('readwrite',function(s){return s.put(kp.privateKey,'key');});
+    await _vaKeyStore('readwrite',function(s){return s.put(kp.privateKey,'key');}); _vaAsked=true;
     say('Code '+j.code+'. The CEO can approve it for '+j.expires_in_minutes+' minutes under System → Integrations.');
   }catch(e){ say('This browser cannot be remembered. Use the PIN.'); }
 }
