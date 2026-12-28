@@ -4197,7 +4197,7 @@ async function _vaBrowserAsk(){   // VA → System: ask the CEO to remember this
     const r=await _publishAuthedFetch('/api/ops?action=va_browser_request',{device_key:{kty:pub.kty,crv:pub.crv,x:pub.x,y:pub.y}}); const j=await r.json();
     if(!j.ok){ say(j.error==='remembered_browser_off'?'The CEO has not turned this on.':j.error==='va_pin_session_required'?'Sign out and sign in with the PIN first, then ask again.':'Not sent. Try again.'); return; }
     await _vaKeyStore('readwrite',function(s){return s.put(kp.privateKey,'key');}); _vaAsked=true; if(j.operator_session_token)_operatorSetSessionToken(j.operator_session_token,JSON.parse(sessionStorage.getItem('mmm_operator_session')).expires_at);   // from here on this browser holds only the agent's limits
-    say('Code '+j.code+'. The CEO can approve it for '+j.expires_in_minutes+' minutes under System → Integrations.');
+    say('Code '+j.code+'. The CEO can approve it for '+j.expires_in_minutes+' minutes under Technology → Integrations.');
   }catch(e){ say('This browser cannot be remembered. Use the PIN.'); }
 }
 function _vaBrowserAskHtml(){
@@ -4215,7 +4215,7 @@ async function _vaBrowserAdmin(op,code){   // CEO card
     if(!d.ok){ el.innerHTML=(d.error==='no_matching_request'?'That request has ended. Ask the VA to send a new one.':d.error==='ceo_authorization_required'?'Sign in again as CEO.':'Not available right now.')+'<br>'+btn('Refresh','status'); return; }
     const b=d.browser; const names={active:'Remembered for the music agent (VA-MUSIC)',removed:'Removed',expired:'Ended',pin_changed:'Ended: the VA PIN was changed'};
     el.innerHTML='<b>'+(d.on?'On':'Off: the VA signs in with the PIN')+'</b>'+(b?'<br>Browser: '+names[b.state]+(b.state==='active'?' · last used '+day(b.last_used_at)+' · ends '+day(b.ends_at)+' at the latest':''):(d.on?'<br>Browser: none':''))
-      +(d.waiting?'<br><b>Waiting for approval: code '+d.waiting.code+'</b>. Approve only if the VA browser shows the same code. It replaces any browser remembered now.':'')+'<br>'
+      +(d.waiting?'<br><b>Waiting for approval: code '+d.waiting.code+'</b>. Approve only if the agent’s browser shows the same code. It replaces any browser remembered now.':'')+'<br>'
       +(d.waiting?btn('Approve '+d.waiting.code,'approve',d.waiting.code):'')+(d.waiting?btn('Decline','decline'):'')+(b&&b.state==='active'?btn('Remove browser','remove'):'')+btn(d.on?'Turn off':'Turn on',d.on?'off':'on')+btn('Refresh','status');
   }catch(e){ el.textContent='Not available right now.'; }
 }
